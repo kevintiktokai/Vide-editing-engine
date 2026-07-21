@@ -1,114 +1,153 @@
 import { buildColorFilters } from '../../color/index.js';
-import { buildAudioFilters } from '../../audio/filter.js';
+import { buildAudioMix, type MixSources } from '../../audio/mix.js';
+import {
+  buildCalloutFilters,
+  buildLowerThirdFilters,
+  buildOutroFilters,
+} from '../../effects/textOverlays.js';
+import { buildShakeFilters } from '../../effects/cameraShake.js';
+import { buildProgressBarFilters } from '../../effects/progressBar.js';
+import { overlayXY, enableBetween } from '../../effects/layout.js';
 import type { RenderGraph } from '../../pipeline/renderGraph.js';
 
+/** Assets resolved by the compositor (missing ones already filtered out + warned). */
+export interface RenderAssets {
+  assPath: string | null;
+  musicPath: string | null;
+  sfx: Array<{ path: string; at: number; gainDb: number }>;
+  emojis: Array<{ path: string; start: number; end: number; position: 'upper' | 'center' | 'lower-third' | 'auto' }>;
+}
+
 export interface FilterGraphResult {
-  /** The full `-filter_complex` string. */
   filterComplex: string;
-  /** Labels to map on output. */
-  videoOut: string;
-  audioOut: string;
-  /** Whether a silent lavfi audio input is required (source had no audio). */
-  needsSilentAudio: boolean;
+  videoOut: string; // "[label]"
+  audioOut: string; // "[label]"
+  /** ffmpeg input arg groups to append AFTER `-i <source>` (order defines indices). */
+  extraInputs: string[][];
 }
 
 /**
- * Assemble the single-pass filter_complex for the base render:
- *   per-segment trim -> concat -> reframe(vertical) -> color -> punch-in zooms -> captions
- * and, in parallel, the voice audio chain (denoise -> loudnorm -> limiter).
- *
- * Doing all cuts in ONE graph avoids stream-copy drift and re-encodes exactly once
- * (ARCHITECTURE.md §11, bottleneck 3). Zooms are hard-cut punch-ins (a scaled,
- * centre-cropped copy overlaid over the interval) — clean and deterministic.
+ * Assemble the full single-pass filter_complex:
+ *   video: trim/concat -> reframe -> color -> punch-ins -> shake -> captions
+ *          -> progress bar / callouts / lower-thirds / outro -> emoji overlays
+ *   audio: voice (denoise/loudnorm) (+) ducked music (+) SFX -> limiter
+ * The builder owns input allocation so filter indices always match the -i order.
  */
-export function buildFilterGraph(graph: RenderGraph, assPath: string | null): FilterGraphResult {
-  const { width, height } = graph.export;
-  const stmts: string[] = [];
+export function buildFilterGraph(graph: RenderGraph, assets: RenderAssets): FilterGraphResult {
+  const { width, height, fps } = graph.export;
+  const dur = graph.outputDurationSec;
   const hasAudio = graph.probe.hasAudio;
+  const stmts: string[] = [];
+  const extraInputs: string[][] = [];
 
-  // 1. Per-segment trim for video (and audio if present), then concat.
-  const vLabels: string[] = [];
-  const aLabels: string[] = [];
-  graph.segments.forEach((seg, i) => {
-    stmts.push(
-      `[0:v]trim=start=${fmt(seg.sourceStart)}:end=${fmt(seg.sourceEnd)},setpts=PTS-STARTPTS[v${i}]`,
-    );
-    vLabels.push(`[v${i}]`);
-    if (hasAudio) {
-      stmts.push(
-        `[0:a]atrim=start=${fmt(seg.sourceStart)}:end=${fmt(seg.sourceEnd)},asetpts=PTS-STARTPTS[a${i}]`,
-      );
-      aLabels.push(`[a${i}]`);
-    }
+  // ---- input allocation (source is index 0) ----
+  let idx = 1;
+  let silentIdx = -1;
+  if (!hasAudio) {
+    silentIdx = idx++;
+    extraInputs.push(['-f', 'lavfi', '-t', fmt(dur), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000']);
+  }
+  let musicIdx = -1;
+  if (assets.musicPath) {
+    musicIdx = idx++;
+    extraInputs.push(['-stream_loop', '-1', '-i', assets.musicPath]);
+  }
+  const sfxIdx = assets.sfx.map((s) => {
+    const i = idx++;
+    extraInputs.push(['-i', s.path]);
+    return i;
+  });
+  const emojiIdx = assets.emojis.map((e) => {
+    const i = idx++;
+    extraInputs.push(['-loop', '1', '-t', fmt(dur), '-i', e.path]);
+    return i;
   });
 
+  // ---- video: per-segment trim + concat ----
+  graph.segments.forEach((seg, i) => {
+    stmts.push(`[0:v]trim=start=${fmt(seg.sourceStart)}:end=${fmt(seg.sourceEnd)},setpts=PTS-STARTPTS[v${i}]`);
+    if (hasAudio) {
+      stmts.push(`[0:a]atrim=start=${fmt(seg.sourceStart)}:end=${fmt(seg.sourceEnd)},asetpts=PTS-STARTPTS[a${i}]`);
+    }
+  });
   const n = graph.segments.length;
   if (hasAudio) {
-    const interleaved = graph.segments.map((_, i) => `[v${i}][a${i}]`).join('');
-    stmts.push(`${interleaved}concat=n=${n}:v=1:a=1[cv][ca]`);
+    stmts.push(`${graph.segments.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${n}:v=1:a=1[cv][ca]`);
   } else {
-    stmts.push(`${vLabels.join('')}concat=n=${n}:v=1:a=0[cv]`);
+    stmts.push(`${graph.segments.map((_, i) => `[v${i}]`).join('')}concat=n=${n}:v=1:a=0[cv]`);
   }
 
-  // 2. Reframe to vertical (cover-crop), normalise SAR + fps.
+  // ---- video: reframe -> color -> zoom -> shake ----
   let cur = 'cv';
   stmts.push(
-    `[${cur}]scale=${width}:${height}:force_original_aspect_ratio=increase,` +
-      `crop=${width}:${height},setsar=1,fps=${fmt(graph.export.fps)}[reframed]`,
+    `[${cur}]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=${fmt(fps)}[reframed]`,
   );
   cur = 'reframed';
 
-  // 3. Color grade.
   const colorFilters = buildColorFilters(graph.color);
   if (colorFilters.length) {
     stmts.push(`[${cur}]${colorFilters.join(',')}[graded]`);
     cur = 'graded';
   }
 
-  // 4. Punch-in zooms: overlay a scaled+cropped copy during each interval.
   graph.zooms.forEach((z, i) => {
-    const main = cur;
-    const zoomed = `zoom${i}`;
-    const next = `zv${i}`;
     stmts.push(
-      `[${main}]split[${main}_m][${main}_z];` +
-        `[${main}_z]scale=iw*${fmt(z.scale)}:ih*${fmt(z.scale)},crop=${width}:${height}[${zoomed}];` +
-        `[${main}_m][${zoomed}]overlay=enable='between(t,${fmt(z.start)},${fmt(z.end)})'[${next}]`,
+      `[${cur}]split[${cur}_m][${cur}_z];` +
+        `[${cur}_z]scale=iw*${fmt(z.scale)}:ih*${fmt(z.scale)},crop=${width}:${height}[zoom${i}];` +
+        `[${cur}_m][zoom${i}]overlay=${enableBetween(z.start, z.end)}[zv${i}]`,
     );
-    cur = next;
+    cur = `zv${i}`;
   });
 
-  // 5. Captions (burned-in ASS).
-  if (assPath) {
-    stmts.push(`[${cur}]subtitles=filename='${escapeFilterPath(assPath)}'[vout]`);
-    cur = 'vout';
-  } else {
-    stmts.push(`[${cur}]null[vout]`);
+  const shakeFilters = buildShakeFilters(graph.shakes, width, height);
+  if (shakeFilters.length) {
+    stmts.push(`[${cur}]${shakeFilters.join(',')}[shaken]`);
+    cur = 'shaken';
   }
 
-  // 6. Audio chain.
-  let audioOut = '';
-  let needsSilentAudio = false;
-  if (hasAudio) {
-    const audioFilters = buildAudioFilters(graph.audio);
-    stmts.push(`[ca]${audioFilters.join(',')}[aout]`);
-    audioOut = '[aout]';
-  } else {
-    needsSilentAudio = true;
-    audioOut = '[silence]';
+  // ---- video: in-place burn-ins (captions + graphics that stay fixed) ----
+  const inPlace: string[] = [];
+  if (assets.assPath) inPlace.push(`subtitles=filename='${escapeFilterPath(assets.assPath)}'`);
+  inPlace.push(...buildProgressBarFilters(graph.progressBar, dur, height));
+  inPlace.push(...buildCalloutFilters(graph.callouts, height));
+  inPlace.push(...buildLowerThirdFilters(graph.lowerThirds, height));
+  inPlace.push(...buildOutroFilters(graph.outro, dur, height));
+  if (inPlace.length) {
+    stmts.push(`[${cur}]${inPlace.join(',')}[vpost]`);
+    cur = 'vpost';
   }
+
+  // ---- video: emoji overlays (need image inputs) ----
+  const emojiSize = Math.round(height * 0.12);
+  emojiIdx.forEach((inputIndex, i) => {
+    const e = assets.emojis[i]!;
+    const { x, y } = overlayXY(e.position);
+    stmts.push(
+      `[${inputIndex}:v]scale=${emojiSize}:-1[emo${i}];` +
+        `[${cur}][emo${i}]overlay=${x}:${y}:${enableBetween(e.start, e.end)}[eov${i}]`,
+    );
+    cur = `eov${i}`;
+  });
+
+  // ---- audio: voice (+ music duck + sfx) -> limiter ----
+  const voiceLabel = hasAudio ? 'ca' : `${silentIdx}:a`;
+  const sources: MixSources = {
+    music: musicIdx >= 0 ? { inputIndex: musicIdx, music: graph.music } : null,
+    sfx: assets.sfx.map((s, i) => ({ inputIndex: sfxIdx[i]!, at: s.at, gainDb: s.gainDb })),
+  };
+  const mix = buildAudioMix(voiceLabel, graph.audio, sources, dur);
+  stmts.push(...mix.statements);
 
   return {
     filterComplex: stmts.join(';'),
-    videoOut: '[vout]',
-    audioOut,
-    needsSilentAudio,
+    videoOut: `[${cur}]`,
+    audioOut: mix.outLabel,
+    extraInputs,
   };
 }
 
 const fmt = (n: number): string => Number(n.toFixed(3)).toString();
 
-/** Escape a path for use inside a filtergraph filename argument. */
 function escapeFilterPath(p: string): string {
   return p.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "\\'");
 }

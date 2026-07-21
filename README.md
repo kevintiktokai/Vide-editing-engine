@@ -22,8 +22,9 @@ rule-based director (no API key needed) or by an LLM via OpenRouter.
 | Edit Plan schema + validation + semantic lint + compiler (anchor→frame) | ✅ implemented |
 | Directors: rule-based (offline) + LLM (OpenRouter, repair loop, fallback) | ✅ implemented |
 | Renderer: FFmpeg base (cuts, reframe, color, punch-ins, ASS captions, audio) + export presets | ✅ implemented |
+| Effects (M8): background music + sidechain **ducking**, SFX, emoji overlays, callouts, lower-thirds, progress bar, camera shake, outro/CTA | ✅ implemented |
 | CLI (`edit`/`plan`/`analyze`/`doctor`/`presets`), batch, caching, config/presets | ✅ implemented |
-| Remotion overlay backend, music/SFX/emoji/callouts/lower-thirds render, OpenCV | 🟡 scaffolded (see roadmap M6–M8) |
+| Remotion overlay backend (richer animated captions), OpenCV face tracking / auto-reframe | 🟡 scaffolded (see roadmap M6, M10+) |
 
 The design docs the code was built against:
 

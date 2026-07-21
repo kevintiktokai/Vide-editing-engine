@@ -11,6 +11,8 @@ import type {
   OutputCallout,
   OutputCaptionCard,
   OutputCaptionWord,
+  OutputEmoji,
+  OutputLowerThird,
   OutputSfx,
   OutputShake,
   OutputZoom,
@@ -159,6 +161,26 @@ export function compile(input: CompileInput): RenderGraph {
     };
   });
 
+  const emojis: OutputEmoji[] = plan.emojiOverlays.map((e) => {
+    const { out } = mapToOutput(resolveAnchor(e.at, 'start'));
+    return {
+      start: out,
+      end: clamp(out + e.durationSec, 0, outputDurationSec),
+      emoji: e.emoji,
+      position: e.position,
+    };
+  });
+
+  const lowerThirds: OutputLowerThird[] = plan.lowerThirds.map((l) => {
+    const { out } = mapToOutput(resolveAnchor(l.at, 'start'));
+    return {
+      start: out,
+      end: clamp(out + l.durationSec, 0, outputDurationSec),
+      title: l.title,
+      subtitle: l.subtitle,
+    };
+  });
+
   // 6. Captions: remap words onto the output timeline, then chunk into cards.
   const captions = plan.captions.enabled
     ? buildCaptions(plan, transcript.words, segments, outputDurationSec, warnings)
@@ -182,6 +204,8 @@ export function compile(input: CompileInput): RenderGraph {
     sfx,
     captions,
     callouts,
+    emojis,
+    lowerThirds,
     progressBar: plan.progressBar,
     outro: plan.outro,
     warnings,

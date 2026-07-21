@@ -1,40 +1,28 @@
 import { runFfmpeg, type FfmpegProgress } from '../../utils/ffmpeg.js';
 import { stageLogger } from '../../utils/logger.js';
 import type { RenderGraph } from '../../pipeline/renderGraph.js';
-import { buildFilterGraph } from './filtergraph.js';
+import { buildFilterGraph, type RenderAssets } from './filtergraph.js';
 
 const log = stageLogger('render');
 
 export interface FfmpegRenderOptions {
   outputPath: string;
-  /** Path to a burned-in ASS caption file, or null. */
-  assPath: string | null;
+  assets: RenderAssets;
   onProgress?: (p: FfmpegProgress) => void;
   signal?: AbortSignal;
 }
 
 /**
- * Execute the base render for a RenderGraph in a single ffmpeg pass and write the
- * output file. Video: libx264 yuv420p at the target bitrate; audio: AAC 192k.
+ * Execute the render for a RenderGraph in a single ffmpeg pass and write the output.
+ * Video: libx264 yuv420p at the target bitrate; audio: AAC 192k.
  */
 export async function renderBase(graph: RenderGraph, options: FfmpegRenderOptions): Promise<void> {
-  const fg = buildFilterGraph(graph, options.assPath);
+  const fg = buildFilterGraph(graph, options.assets);
   const { width, height, fps, bitrateKbps, faststart } = graph.export;
+  const vcodec = graph.export.vcodec === 'hevc' ? 'libx265' : 'libx264';
 
   const args: string[] = ['-i', graph.source];
-  if (fg.needsSilentAudio) {
-    args.push(
-      '-f',
-      'lavfi',
-      '-t',
-      graph.outputDurationSec.toFixed(3),
-      '-i',
-      'anullsrc=channel_layout=stereo:sample_rate=48000',
-    );
-  }
-
-  const audioMap = fg.needsSilentAudio ? '1:a' : fg.audioOut;
-  const vcodec = graph.export.vcodec === 'hevc' ? 'libx265' : 'libx264';
+  for (const group of fg.extraInputs) args.push(...group);
 
   args.push(
     '-filter_complex',
@@ -42,7 +30,7 @@ export async function renderBase(graph: RenderGraph, options: FfmpegRenderOption
     '-map',
     fg.videoOut,
     '-map',
-    audioMap,
+    fg.audioOut,
     '-c:v',
     vcodec,
     '-preset',
@@ -63,6 +51,9 @@ export async function renderBase(graph: RenderGraph, options: FfmpegRenderOption
     '192k',
     '-ar',
     '48000',
+    // The infinite music/emoji loop inputs must be bounded by the main timeline.
+    '-t',
+    graph.outputDurationSec.toFixed(3),
   );
   if (faststart) args.push('-movflags', '+faststart');
   args.push('-s', `${width}x${height}`, options.outputPath);

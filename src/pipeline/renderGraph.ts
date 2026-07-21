@@ -76,6 +76,20 @@ export interface OutputSfx {
   gainDb: number;
 }
 
+export interface OutputEmoji {
+  start: number;
+  end: number;
+  emoji: string;
+  position: 'upper' | 'center' | 'lower-third' | 'auto';
+}
+
+export interface OutputLowerThird {
+  start: number;
+  end: number;
+  title: string;
+  subtitle?: string;
+}
+
 export interface RenderGraph {
   source: string;
   probe: MediaProbe;
@@ -92,6 +106,8 @@ export interface RenderGraph {
   sfx: OutputSfx[];
   captions: ResolvedCaptions | null;
   callouts: OutputCallout[];
+  emojis: OutputEmoji[];
+  lowerThirds: OutputLowerThird[];
   progressBar: ProgressBar;
   outro: Outro;
   /** Non-fatal notes surfaced by the compiler (dropped anchors, snaps, ...). */
