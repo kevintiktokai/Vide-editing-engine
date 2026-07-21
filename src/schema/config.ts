@@ -30,6 +30,8 @@ export const VideConfigSchema = z.object({
   removeSilence: z.boolean().default(true),
   removeFillers: z.boolean().default(true),
   addCaptions: z.boolean().default(true),
+  /** How overlay graphics render: 'ffmpeg' (ASS + filters) or 'remotion' (animated). */
+  overlayEngine: z.enum(['ffmpeg', 'remotion']).default('ffmpeg'),
   whisper: WhisperConfigSchema.default({}),
   provider: ProviderConfigSchema.default({}),
   /** Where run workspaces are created. */

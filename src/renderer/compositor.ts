@@ -3,40 +3,46 @@ import { writeCaptionFile } from '../captions/index.js';
 import { resolveEmojiAsset, resolveMusicAsset, resolveSfxAsset } from '../effects/assets.js';
 import type { RenderGraph } from '../pipeline/renderGraph.js';
 import type { FfmpegProgress } from '../utils/ffmpeg.js';
-import { renderBase } from './ffmpeg/render.js';
+import { overlayComposite, renderBase } from './ffmpeg/render.js';
 import type { RenderAssets } from './ffmpeg/filtergraph.js';
+import { RemotionRenderer } from './remotion/render.js';
 import type { RenderResult, RenderStrategy } from './types.js';
 
 const log = stageLogger('compositor');
 
+export type OverlayEngine = 'ffmpeg' | 'remotion';
+
 export interface CompositeOptions {
   outputPath: string;
   workDir: (name: string) => string;
+  /** 'ffmpeg' burns captions/graphics via ASS+filters; 'remotion' renders an animated overlay. */
+  overlayEngine?: OverlayEngine;
   onProgress?: (p: FfmpegProgress) => void;
   signal?: AbortSignal;
 }
 
 /**
- * Orchestrate the render backends. Today the `base-only` strategy renders
- * everything (cuts, reframe, color, punch-ins, shake, burned-in captions, music
- * ducking, SFX, emoji, callouts, lower-thirds, progress bar, outro) in one FFmpeg
- * pass. Missing optional assets (music/SFX/emoji) are skipped with a warning, so a
- * plan always renders. The Remotion overlay backend upgrades caption-heavy plans
- * to `base+overlay` here (M6) without touching callers.
+ * Orchestrate the render backends and pick a strategy (ARCHITECTURE.md §8):
+ *  - `base-only`   — one FFmpeg pass renders everything (default). Captions burned
+ *                    via ASS; music ducking, SFX, emoji, callouts, lower-thirds,
+ *                    progress bar, shake, outro all in-graph.
+ *  - `base+overlay`— when the Remotion engine is requested + available and the plan
+ *                    has overlay graphics: FFmpeg renders the base (cuts, color,
+ *                    zoom, shake, emoji, audio); Remotion renders an animated
+ *                    transparent overlay; FFmpeg composites them.
  */
 export async function composite(graph: RenderGraph, options: CompositeOptions): Promise<RenderResult> {
   const started = Date.now();
-  const strategy: RenderStrategy = 'base-only';
   const warnings = [...graph.warnings];
+  const engine = options.overlayEngine ?? 'ffmpeg';
 
-  const assets = await resolveAssets(graph, options, warnings);
-
-  await renderBase(graph, {
-    outputPath: options.outputPath,
-    assets,
-    onProgress: options.onProgress,
-    signal: options.signal,
-  });
+  const useRemotion = engine === 'remotion' && hasOverlayGraphics(graph);
+  let strategy: RenderStrategy = 'base-only';
+  if (useRemotion) {
+    strategy = await tryRemotion(graph, options, warnings);
+  } else {
+    await renderBaseOnly(graph, options, warnings);
+  }
 
   const renderMs = Date.now() - started;
   log.info({ strategy, renderMs }, 'render complete');
@@ -49,12 +55,66 @@ export async function composite(graph: RenderGraph, options: CompositeOptions): 
   };
 }
 
+/** base+overlay if Remotion is available; otherwise fall back to base-only. */
+async function tryRemotion(
+  graph: RenderGraph,
+  options: CompositeOptions,
+  warnings: string[],
+): Promise<RenderStrategy> {
+  const renderer = new RemotionRenderer();
+  if (!(await renderer.isAvailable())) {
+    warnings.push('Remotion overlay requested but unavailable; falling back to base-only (ASS captions)');
+    await renderBaseOnly(graph, options, warnings);
+    return 'base-only';
+  }
+
+  const assets = await resolveAssets(graph, options, warnings, /* forRemotion */ true);
+  const basePath = options.workDir('base.mp4');
+  const overlayPath = options.workDir('overlay.mov');
+
+  await renderBase(graph, { outputPath: basePath, assets, overlayHandledByRemotion: true, signal: options.signal });
+  await renderer.renderOverlay(graph, overlayPath);
+  await overlayComposite(graph, {
+    basePath,
+    overlayPath,
+    outputPath: options.outputPath,
+    onProgress: options.onProgress,
+    signal: options.signal,
+  });
+  return 'base+overlay';
+}
+
+async function renderBaseOnly(graph: RenderGraph, options: CompositeOptions, warnings: string[]): Promise<void> {
+  const assets = await resolveAssets(graph, options, warnings, /* forRemotion */ false);
+  await renderBase(graph, {
+    outputPath: options.outputPath,
+    assets,
+    onProgress: options.onProgress,
+    signal: options.signal,
+  });
+}
+
+/** Does the plan have anything the Remotion overlay would draw? */
+function hasOverlayGraphics(graph: RenderGraph): boolean {
+  return Boolean(
+    (graph.captions && graph.captions.cards.length > 0) ||
+      graph.callouts.length > 0 ||
+      graph.lowerThirds.length > 0 ||
+      graph.progressBar.enabled ||
+      graph.outro.enabled,
+  );
+}
+
 async function resolveAssets(
   graph: RenderGraph,
   options: CompositeOptions,
   warnings: string[],
+  forRemotion: boolean,
 ): Promise<RenderAssets> {
-  const assPath = await writeCaptionFile(graph.captions, graph.export, options.workDir('captions.ass'));
+  // In the Remotion path the overlay draws captions, so no ASS burn-in is needed.
+  const assPath = forRemotion
+    ? null
+    : await writeCaptionFile(graph.captions, graph.export, options.workDir('captions.ass'));
 
   let musicPath: string | null = null;
   if (graph.music.track) {

@@ -11,4 +11,6 @@ export default defineConfig({
   clean: true,
   dts: true,
   shims: true,
+  // Remotion + React stay runtime-resolved (optional deps, loaded via dynamic import).
+  external: ['@remotion/bundler', '@remotion/renderer', 'remotion', 'react', 'react-dom'],
 });

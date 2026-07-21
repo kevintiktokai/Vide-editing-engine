@@ -26,6 +26,15 @@ export interface FilterGraphResult {
   extraInputs: string[][];
 }
 
+export interface FilterGraphOptions {
+  /**
+   * When true, the Remotion overlay draws captions/callouts/progress/lower-thirds/
+   * outro, so the FFmpeg base skips burning them in (it still does cuts, reframe,
+   * color, punch-ins, shake, emoji, and audio). Used by the `base+overlay` strategy.
+   */
+  overlayHandledByRemotion?: boolean;
+}
+
 /**
  * Assemble the full single-pass filter_complex:
  *   video: trim/concat -> reframe -> color -> punch-ins -> shake -> captions
@@ -33,8 +42,13 @@ export interface FilterGraphResult {
  *   audio: voice (denoise/loudnorm) (+) ducked music (+) SFX -> limiter
  * The builder owns input allocation so filter indices always match the -i order.
  */
-export function buildFilterGraph(graph: RenderGraph, assets: RenderAssets): FilterGraphResult {
+export function buildFilterGraph(
+  graph: RenderGraph,
+  assets: RenderAssets,
+  options: FilterGraphOptions = {},
+): FilterGraphResult {
   const { width, height, fps } = graph.export;
+  const remotionGraphics = options.overlayHandledByRemotion ?? false;
   const dur = graph.outputDurationSec;
   const hasAudio = graph.probe.hasAudio;
   const stmts: string[] = [];
@@ -106,12 +120,15 @@ export function buildFilterGraph(graph: RenderGraph, assets: RenderAssets): Filt
   }
 
   // ---- video: in-place burn-ins (captions + graphics that stay fixed) ----
+  // Skipped entirely when the Remotion overlay will draw them.
   const inPlace: string[] = [];
-  if (assets.assPath) inPlace.push(`subtitles=filename='${escapeFilterPath(assets.assPath)}'`);
-  inPlace.push(...buildProgressBarFilters(graph.progressBar, dur, height));
-  inPlace.push(...buildCalloutFilters(graph.callouts, height));
-  inPlace.push(...buildLowerThirdFilters(graph.lowerThirds, height));
-  inPlace.push(...buildOutroFilters(graph.outro, dur, height));
+  if (!remotionGraphics) {
+    if (assets.assPath) inPlace.push(`subtitles=filename='${escapeFilterPath(assets.assPath)}'`);
+    inPlace.push(...buildProgressBarFilters(graph.progressBar, dur, height));
+    inPlace.push(...buildCalloutFilters(graph.callouts, height));
+    inPlace.push(...buildLowerThirdFilters(graph.lowerThirds, height));
+    inPlace.push(...buildOutroFilters(graph.outro, dur, height));
+  }
   if (inPlace.length) {
     stmts.push(`[${cur}]${inPlace.join(',')}[vpost]`);
     cur = 'vpost';

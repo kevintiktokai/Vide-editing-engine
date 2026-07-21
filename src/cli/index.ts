@@ -20,6 +20,7 @@ interface RawOptions {
   removeSilence?: boolean; // --no-remove-silence => false
   removeFillers?: boolean; // --no-remove-fillers => false
   captions?: boolean; // --no-captions => false
+  remotion?: boolean; // --remotion => overlayEngine 'remotion'
   keepTemp?: boolean; // --keep-temp => true
   whisperModel?: EditCliOptions['whisperModel'];
   out?: string;
@@ -40,6 +41,7 @@ function toCliOptions(raw: RawOptions): EditCliOptions {
     removeSilence: raw.removeSilence,
     removeFillers: raw.removeFillers,
     addCaptions: raw.captions,
+    overlayEngine: raw.remotion ? 'remotion' : undefined,
     keepTemp: raw.keepTemp,
     whisperModel: raw.whisperModel,
     out: raw.out,
@@ -63,6 +65,7 @@ function withEditOptions(cmd: Command): Command {
     .option('--no-remove-fillers', 'keep filler words')
     .option('--no-captions', 'disable captions')
     .option('--whisper-model <size>', 'tiny | base | small | medium | large-v3')
+    .option('--remotion', 'render animated captions/graphics via the Remotion overlay backend')
     .option('--mock', 'use the mock transcriber (no Python/Whisper needed)')
     .option('--keep-temp', 'keep the run workspace (sidecar artifacts) after rendering')
     .option('--config <path>', 'path to a vide.config.json')

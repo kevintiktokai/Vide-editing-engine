@@ -127,6 +127,7 @@ function overridesFrom(opts: EditCliOptions): ConfigOverrides {
     removeSilence: opts.removeSilence,
     removeFillers: opts.removeFillers,
     addCaptions: opts.addCaptions,
+    overlayEngine: opts.overlayEngine,
     keepTemp: opts.keepTemp,
     whisperModel: opts.whisperModel,
   };

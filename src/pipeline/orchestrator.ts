@@ -102,6 +102,7 @@ export async function edit(inputPath: string, options: EditOptions): Promise<Edi
   const render = await composite(graph, {
     outputPath,
     workDir: (n) => ws.path(n),
+    overlayEngine: config.overlayEngine,
     onProgress: options.onProgress,
     signal: options.signal,
   });

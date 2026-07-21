@@ -23,8 +23,9 @@ rule-based director (no API key needed) or by an LLM via OpenRouter.
 | Directors: rule-based (offline) + LLM (OpenRouter, repair loop, fallback) | ✅ implemented |
 | Renderer: FFmpeg base (cuts, reframe, color, punch-ins, ASS captions, audio) + export presets | ✅ implemented |
 | Effects (M8): background music + sidechain **ducking**, SFX, emoji overlays, callouts, lower-thirds, progress bar, camera shake, outro/CTA | ✅ implemented |
+| Remotion overlay backend (M6): animated **word-pop** captions + graphics, transparent ProRes 4444 overlay composited over the FFmpeg base (`--remotion`) | ✅ implemented |
 | CLI (`edit`/`plan`/`analyze`/`doctor`/`presets`), batch, caching, config/presets | ✅ implemented |
-| Remotion overlay backend (richer animated captions), OpenCV face tracking / auto-reframe | 🟡 scaffolded (see roadmap M6, M10+) |
+| OpenCV face tracking / auto-reframe, auto B-roll, AI thumbnails/titles | 🟡 scaffolded (see roadmap M10+) |
 
 The design docs the code was built against:
 
@@ -52,7 +53,16 @@ node dist/cli/index.js edit input.mp4 --director llm --model anthropic/claude-so
 
 # just see the plan, no render:
 node dist/cli/index.js plan input.mp4 --mock
+
+# animated word-pop captions via the Remotion overlay backend:
+node dist/cli/index.js edit input.mp4 --preset hormozi --remotion
 ```
+
+Two caption engines: the default **FFmpeg** path burns word-synced ASS captions (fast,
+zero extra deps); `--remotion` renders an animated transparent overlay (word-pop, springs)
+and composites it over the base. Remotion needs the optional deps (installed by default) and
+a **chrome-headless-shell** (auto-detected from `PLAYWRIGHT_BROWSERS_PATH`, or set `VIDE_CHROME`);
+if unavailable it falls back to the FFmpeg path with a warning.
 
 Every run writes inspectable sidecars (`transcript.json`, `report.json`, `edit-plan.json`,
 `render-graph.json`, `captions.ass`) into the run workspace — pass `--keep-temp` to retain them.

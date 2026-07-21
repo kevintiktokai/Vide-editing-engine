@@ -19,6 +19,7 @@ export interface ConfigOverrides {
   removeSilence?: boolean;
   removeFillers?: boolean;
   addCaptions?: boolean;
+  overlayEngine?: VideConfig['overlayEngine'];
   keepTemp?: boolean;
   whisperModel?: VideConfig['whisper']['model'];
 }
@@ -53,6 +54,7 @@ export function loadConfig(overrides: ConfigOverrides = {}, configPath?: string)
     ...(overrides.removeSilence !== undefined ? { removeSilence: overrides.removeSilence } : {}),
     ...(overrides.removeFillers !== undefined ? { removeFillers: overrides.removeFillers } : {}),
     ...(overrides.addCaptions !== undefined ? { addCaptions: overrides.addCaptions } : {}),
+    ...(overrides.overlayEngine ? { overlayEngine: overrides.overlayEngine } : {}),
     ...(overrides.keepTemp !== undefined ? { keepTemp: overrides.keepTemp } : {}),
     provider: {
       ...(fileConfig.provider ?? {}),
