@@ -67,6 +67,13 @@ export const SceneSchema = z.object({
 });
 export type Scene = z.infer<typeof SceneSchema>;
 
+/** A detected face sample: normalised [x, y, w, h] in 0..1 at time `t` (seconds). */
+export const FaceSampleSchema = z.object({
+  t: z.number().nonnegative(),
+  box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+});
+export type FaceSample = z.infer<typeof FaceSampleSchema>;
+
 export const AnalysisReportSchema = z.object({
   durationSec: z.number().nonnegative(),
   silences: z.array(SilenceRegionSchema),
@@ -76,6 +83,8 @@ export const AnalysisReportSchema = z.object({
   sentences: z.array(SentenceInfoSchema),
   moments: z.array(MomentSchema),
   scenes: z.array(SceneSchema),
+  /** Face-tracking samples (optional; empty unless OpenCV video analysis ran). */
+  faces: z.array(FaceSampleSchema).default([]),
   /** Overall 0..1 assessment of the opening hook. */
   hookScore: z.number().min(0).max(1),
   /** Words per minute across the whole clip. */

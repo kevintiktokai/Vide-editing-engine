@@ -1,6 +1,6 @@
 import { stageLogger } from '../utils/logger.js';
 import { writeCaptionFile } from '../captions/index.js';
-import { resolveEmojiAsset, resolveMusicAsset, resolveSfxAsset } from '../effects/assets.js';
+import { resolveBRollAsset, resolveEmojiAsset, resolveMusicAsset, resolveSfxAsset } from '../effects/assets.js';
 import type { RenderGraph } from '../pipeline/renderGraph.js';
 import type { FfmpegProgress } from '../utils/ffmpeg.js';
 import { overlayComposite, renderBase } from './ffmpeg/render.js';
@@ -44,6 +44,7 @@ export async function composite(graph: RenderGraph, options: CompositeOptions): 
     await renderBaseOnly(graph, options, warnings);
   }
 
+  for (const w of warnings.slice(graph.warnings.length)) log.warn(w);
   const renderMs = Date.now() - started;
   log.info({ strategy, renderMs }, 'render complete');
   return {
@@ -136,5 +137,12 @@ async function resolveAssets(
     else warnings.push(`emoji "${e.emoji}" asset not found; skipping`);
   }
 
-  return { assPath, musicPath, sfx, emojis };
+  const broll: RenderAssets['broll'] = [];
+  for (const b of graph.bRoll) {
+    const path = resolveBRollAsset(b.query, b.asset);
+    if (path) broll.push({ path, start: b.start, end: b.end });
+    else warnings.push(`b-roll "${b.query}" not found in library; skipping`);
+  }
+
+  return { assPath, musicPath, sfx, emojis, broll };
 }

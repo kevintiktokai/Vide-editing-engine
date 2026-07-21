@@ -33,6 +33,19 @@ async function detectHwEncoders(ffmpeg: string): Promise<string[]> {
   }
 }
 
+async function detectOpenCV(): Promise<Capability> {
+  try {
+    const res = await execa('python3', ['-c', 'import cv2, sys; sys.stdout.write(cv2.__version__)'], {
+      reject: false,
+      timeout: 10_000,
+    });
+    if (res.exitCode === 0) return { name: 'opencv', available: true, detail: `v${res.stdout.trim()}` };
+    return { name: 'opencv', available: false, detail: 'not importable (pip install opencv-python-headless) — needed for face auto-reframe' };
+  } catch {
+    return { name: 'opencv', available: false, detail: 'python3 not found' };
+  }
+}
+
 async function detectFasterWhisper(): Promise<Capability> {
   try {
     const res = await execa(
@@ -58,11 +71,12 @@ export async function probeCapabilities(): Promise<CapabilityReport> {
   const ffmpegPath = resolveFfmpegPath();
   const ffprobePath = resolveFfprobePath();
 
-  const [ffmpegVer, ffprobeVer, pythonVer, whisper] = await Promise.all([
+  const [ffmpegVer, ffprobeVer, pythonVer, whisper, opencv] = await Promise.all([
     ffmpegPath ? versionLine(ffmpegPath) : Promise.resolve(null),
     ffprobePath ? versionLine(ffprobePath) : Promise.resolve(null),
     versionLine('python3', '--version'),
     detectFasterWhisper(),
+    detectOpenCV(),
   ]);
 
   const hwEncoders = ffmpegPath ? await detectHwEncoders(ffmpegPath) : [];
@@ -84,6 +98,7 @@ export async function probeCapabilities(): Promise<CapabilityReport> {
       detail: pythonVer ?? 'not found (needed for the Whisper sidecar)',
     },
     whisper,
+    opencv,
     {
       name: 'hw-encode',
       available: hwEncoders.length > 0,

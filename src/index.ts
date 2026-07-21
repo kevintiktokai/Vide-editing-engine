@@ -10,7 +10,9 @@ export { loadConfig, resolvePreset, listPresets, BUILTIN_PRESETS } from './confi
 export type { ConfigOverrides, PresetBundle } from './config/index.js';
 
 export { createDirector, RuleBasedDirector, LLMDirector } from './agents/index.js';
+export { createMetadataAgent, RuleBasedMetadata, LLMMetadata, extractKeywords } from './agents/index.js';
 export type { Director, DirectorInput } from './agents/types.js';
+export type { MetadataAgent, MetadataInput } from './agents/index.js';
 
 export { createProvider, OpenRouterProvider, MockProvider } from './providers/index.js';
 export type { LLMProvider, LLMMessage, CompleteResult } from './providers/types.js';

@@ -2,6 +2,7 @@ import { stageLogger } from '../utils/logger.js';
 import { AnalysisReportSchema, type AnalysisReport } from '../schema/analysis.js';
 import type { Transcript } from '../schema/transcript.js';
 import { analyzeAudio, type AudioAnalysisOptions } from './audio.js';
+import { detectFaces } from './video.js';
 import {
   computeHookScore,
   computeWordsPerMinute,
@@ -18,6 +19,11 @@ export interface AnalyzeInput {
   /** 16k mono ASR wav (also fine for silence/energy measurement). */
   asrWavPath: string;
   audioOptions?: AudioAnalysisOptions;
+  /** Source video path — required only when `detectFaces` is enabled. */
+  videoPath?: string;
+  /** Run OpenCV face detection (for auto-reframe). Capability-gated; safe if unavailable. */
+  detectFaces?: boolean;
+  signal?: AbortSignal;
 }
 
 /**
@@ -33,6 +39,11 @@ export async function analyze(input: AnalyzeInput): Promise<AnalysisReport> {
   const sentences = scoreSentences(transcript);
   const moments = detectMoments(transcript, sentences, audio.loudness);
 
+  const faces =
+    input.detectFaces && input.videoPath
+      ? await detectFaces(input.videoPath, { signal: input.signal })
+      : [];
+
   const report: AnalysisReport = {
     durationSec: transcript.durationSec,
     silences: audio.silences,
@@ -42,6 +53,7 @@ export async function analyze(input: AnalyzeInput): Promise<AnalysisReport> {
     sentences,
     moments,
     scenes: [], // video scene detection is optional (M8+), empty for now
+    faces,
     hookScore: computeHookScore(moments),
     wordsPerMinute: computeWordsPerMinute(transcript),
   };

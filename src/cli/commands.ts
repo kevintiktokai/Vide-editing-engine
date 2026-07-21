@@ -55,6 +55,7 @@ export async function runEdit(inputs: string[], opts: EditCliOptions): Promise<n
         ui.ok(`Plan written: ${pc.bold(outcome.sidecars.plan ?? 'edit-plan.json')} ${pc.dim('(dry-run, no render)')}`);
       }
       printPlanSummary(outcome.plan);
+      if (outcome.metadata) printMetadata(outcome.metadata);
     } catch (err) {
       failures++;
       reportError(err);
@@ -94,6 +95,29 @@ export async function runAnalyze(input: string, opts: EditCliOptions): Promise<n
   }
 }
 
+/** `vide metadata <input>` — generate title / hashtags / description and print them. */
+export async function runMetadata(input: string, opts: EditCliOptions): Promise<number> {
+  if (opts.verbose) setLogLevel('debug');
+  const config = loadConfig(overridesFrom(opts), opts.config);
+  try {
+    const outcome = await edit(input, {
+      config,
+      dryRun: true,
+      transcriber: opts.mock ? 'mock' : undefined,
+    });
+    if (!outcome.metadata) {
+      ui.warn('Metadata generation is disabled in config.');
+      return 1;
+    }
+    ui.title(`Metadata · ${input}`);
+    printMetadata(outcome.metadata);
+    if (outcome.sidecars.metadata) ui.ok(`metadata → ${outcome.sidecars.metadata}`);
+    return 0;
+  } catch (err) {
+    return reportError(err);
+  }
+}
+
 /** `vide doctor` — print host capabilities. */
 export async function runDoctor(): Promise<number> {
   ui.title('vide doctor · host capabilities');
@@ -127,6 +151,8 @@ function overridesFrom(opts: EditCliOptions): ConfigOverrides {
     removeSilence: opts.removeSilence,
     removeFillers: opts.removeFillers,
     addCaptions: opts.addCaptions,
+    reframe: opts.reframe,
+    autoBroll: opts.autoBroll,
     overlayEngine: opts.overlayEngine,
     keepTemp: opts.keepTemp,
     whisperModel: opts.whisperModel,
@@ -161,6 +187,12 @@ function printPlanSummary(plan: { cuts: unknown[]; zoomEffects: unknown[]; capti
     `plan: ${plan.cuts.length} cuts · ${plan.zoomEffects.length} zooms · ` +
       `captions=${plan.captions.enabled ? plan.captions.style : 'off'} · color=${plan.colorGrade.preset}`,
   );
+}
+
+function printMetadata(meta: { title: string; hashtags: string[]; description: string; source: string }): void {
+  ui.step(`title:  ${pc.bold(meta.title)}`);
+  ui.step(`tags:   ${meta.hashtags.map((h) => `#${h}`).join(' ')}`);
+  ui.step(`desc:   ${meta.description}`);
 }
 
 function countByKind(moments: Array<{ kind: string }>): string {

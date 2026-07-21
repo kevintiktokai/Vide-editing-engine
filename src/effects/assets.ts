@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import { packageFile } from '../utils/paths.js';
 
 /**
@@ -32,6 +32,57 @@ export function resolveSfxAsset(name: string): string | null {
     userPath(name) ??
     firstExisting(AUDIO_EXTS.map((ext) => packageFile('assets', 'sfx', `${name}.${ext}`)))
   );
+}
+
+const VIDEO_EXTS = ['mp4', 'mov', 'mkv', 'webm', 'm4v'];
+
+/**
+ * Resolve a b-roll clip from the local library (`assets/broll/`). Order:
+ *   1. an explicit `asset` path from the plan,
+ *   2. an optional `manifest.json` mapping filename -> keyword list,
+ *   3. filename keyword match against the library.
+ * Returns null (skip-with-warning) if nothing matches — no stock-footage API needed.
+ */
+export function resolveBRollAsset(query: string, asset: string | null): string | null {
+  if (asset) {
+    const p = userPath(asset);
+    if (p) return p;
+  }
+  const dir = packageFile('assets', 'broll');
+  if (!existsSync(dir)) return null;
+
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  let files: string[] = [];
+  try {
+    files = readdirSync(dir).filter((f) => VIDEO_EXTS.includes(extname(f).slice(1).toLowerCase()));
+  } catch {
+    return null;
+  }
+
+  // Optional manifest: { "city.mp4": ["city", "urban", "skyline"], ... }
+  const manifestPath = join(dir, 'manifest.json');
+  if (existsSync(manifestPath)) {
+    try {
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, string[]>;
+      const scored = Object.entries(manifest)
+        .map(([file, keywords]) => ({
+          file,
+          score: keywords.filter((k) => terms.includes(k.toLowerCase())).length,
+        }))
+        .filter((e) => e.score > 0 && files.includes(e.file))
+        .sort((a, b) => b.score - a.score);
+      if (scored[0]) return join(dir, scored[0].file);
+    } catch {
+      /* fall through to filename match */
+    }
+  }
+
+  // Filename keyword match.
+  const match = files.find((f) => {
+    const stem = basename(f, extname(f)).toLowerCase();
+    return terms.some((t) => stem.includes(t));
+  });
+  return match ? join(dir, match) : null;
 }
 
 /** Emoji char -> twemoji-style codepoint filename (e.g. "🔥" -> "1f525.png"). */

@@ -6,6 +6,7 @@ import {
   buildOutroFilters,
 } from '../../effects/textOverlays.js';
 import { buildShakeFilters } from '../../effects/cameraShake.js';
+import { buildReframeFilters } from '../../effects/reframe.js';
 import { buildProgressBarFilters } from '../../effects/progressBar.js';
 import { overlayXY, enableBetween } from '../../effects/layout.js';
 import type { RenderGraph } from '../../pipeline/renderGraph.js';
@@ -16,6 +17,7 @@ export interface RenderAssets {
   musicPath: string | null;
   sfx: Array<{ path: string; at: number; gainDb: number }>;
   emojis: Array<{ path: string; start: number; end: number; position: 'upper' | 'center' | 'lower-third' | 'auto' }>;
+  broll: Array<{ path: string; start: number; end: number }>;
 }
 
 export interface FilterGraphResult {
@@ -76,6 +78,11 @@ export function buildFilterGraph(
     extraInputs.push(['-loop', '1', '-t', fmt(dur), '-i', e.path]);
     return i;
   });
+  const brollIdx = assets.broll.map((b) => {
+    const i = idx++;
+    extraInputs.push(['-stream_loop', '-1', '-i', b.path]);
+    return i;
+  });
 
   // ---- video: per-segment trim + concat ----
   graph.segments.forEach((seg, i) => {
@@ -93,9 +100,8 @@ export function buildFilterGraph(
 
   // ---- video: reframe -> color -> zoom -> shake ----
   let cur = 'cv';
-  stmts.push(
-    `[${cur}]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=${fmt(fps)}[reframed]`,
-  );
+  const reframeFilters = buildReframeFilters(graph.reframe, graph.probe.width, graph.probe.height, width, height);
+  stmts.push(`[${cur}]${reframeFilters.join(',')},fps=${fmt(fps)}[reframed]`);
   cur = 'reframed';
 
   const colorFilters = buildColorFilters(graph.color);
@@ -118,6 +124,16 @@ export function buildFilterGraph(
     stmts.push(`[${cur}]${shakeFilters.join(',')}[shaken]`);
     cur = 'shaken';
   }
+
+  // ---- video: b-roll cutaways (full-frame, under captions/graphics) ----
+  brollIdx.forEach((inputIndex, i) => {
+    const b = assets.broll[i]!;
+    stmts.push(
+      `[${inputIndex}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=${fmt(fps)}[broll${i}];` +
+        `[${cur}][broll${i}]overlay=0:0:${enableBetween(b.start, b.end)}[brv${i}]`,
+    );
+    cur = `brv${i}`;
+  });
 
   // ---- video: in-place burn-ins (captions + graphics that stay fixed) ----
   // Skipped entirely when the Remotion overlay will draw them.

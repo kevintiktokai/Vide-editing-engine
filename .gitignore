@@ -11,9 +11,9 @@ dist/
 out/
 *.log
 
-# whisper models / caches
+# whisper models / caches (root-level only; assets/models/ is committed)
 .cache/
-models/
+/models/
 
 # env
 .env

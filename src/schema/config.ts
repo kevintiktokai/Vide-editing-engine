@@ -30,6 +30,12 @@ export const VideConfigSchema = z.object({
   removeSilence: z.boolean().default(true),
   removeFillers: z.boolean().default(true),
   addCaptions: z.boolean().default(true),
+  /** Vertical reframing: 'static' centre-crop, 'face' always-track, 'auto' track when a face is found. */
+  reframe: z.enum(['static', 'face', 'auto']).default('static'),
+  /** Insert b-roll cutaways at strong moments (from the local assets/broll library). */
+  autoBroll: z.boolean().default(false),
+  /** Generate a title / hashtags / description sidecar (metadata.json). */
+  generateMetadata: z.boolean().default(true),
   /** How overlay graphics render: 'ffmpeg' (ASS + filters) or 'remotion' (animated). */
   overlayEngine: z.enum(['ffmpeg', 'remotion']).default('ffmpeg'),
   whisper: WhisperConfigSchema.default({}),

@@ -1,6 +1,7 @@
 import { stageLogger } from '../utils/logger.js';
 import { complementIntervals, dropShort, type Interval } from '../utils/intervals.js';
 import { EditPlanSchema, type Cut, type EditPlan, type ZoomEffect } from '../schema/editPlan.js';
+import type { Transcript } from '../schema/transcript.js';
 import type { Director, DirectorInput } from './types.js';
 
 const log = stageLogger('rule-director');
@@ -63,6 +64,23 @@ export class RuleBasedDirector implements Director {
     // 4. Outro if there's a clear CTA moment.
     const cta = report.moments.find((m) => m.kind === 'cta');
 
+    // 5. Auto-reframe: track the face when requested (or when 'auto' finds one).
+    const wantFace =
+      config.reframe === 'face' || (config.reframe === 'auto' && report.faces.length > 0);
+
+    // 6. Auto b-roll cutaways at the strongest moments (resolved from the local library).
+    const bRoll = config.autoBroll
+      ? strong
+          .filter((m) => m.kind === 'strong')
+          .slice(0, 2)
+          .map((m) => ({
+            at: { moment: m.id } as const,
+            query: keywordFor(m.wordId, transcript),
+            durationSec: 2.5,
+          }))
+          .filter((b) => b.query.length > 0)
+      : [];
+
     const plan: EditPlan = EditPlanSchema.parse({
       version: '1.0',
       meta: {
@@ -72,6 +90,8 @@ export class RuleBasedDirector implements Director {
       },
       cuts,
       zoomEffects,
+      bRoll,
+      reframe: wantFace ? { mode: 'face' } : { mode: 'static' },
       captions: config.addCaptions
         ? { enabled: true, style: config.captionStyle }
         : { enabled: false },
@@ -90,3 +110,23 @@ export class RuleBasedDirector implements Director {
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+const STOPWORDS = new Set([
+  'the', 'and', 'that', 'this', 'with', 'you', 'your', 'for', 'are', 'but', 'not', 'have',
+  'was', 'what', 'they', 'from', 'will', 'about', 'just', 'them', 'then', 'when', 'here',
+  'there', 'were', 'been', 'because', 'into', 'most', 'some', 'like', 'know', 'going',
+]);
+
+/** Pick a b-roll search keyword from the segment a moment belongs to (longest content word). */
+function keywordFor(wordId: string | undefined, transcript: Transcript): string {
+  if (!wordId) return '';
+  const seg = transcript.segments.find((s) => s.wordIds.includes(wordId));
+  if (!seg) return '';
+  const words = seg.text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, '')
+    .split(/\s+/)
+    .filter((w) => w.length > 3 && !STOPWORDS.has(w));
+  if (words.length === 0) return '';
+  return words.sort((a, b) => b.length - a.length)[0] ?? '';
+}

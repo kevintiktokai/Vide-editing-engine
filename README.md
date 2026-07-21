@@ -24,8 +24,11 @@ rule-based director (no API key needed) or by an LLM via OpenRouter.
 | Renderer: FFmpeg base (cuts, reframe, color, punch-ins, ASS captions, audio) + export presets | ✅ implemented |
 | Effects (M8): background music + sidechain **ducking**, SFX, emoji overlays, callouts, lower-thirds, progress bar, camera shake, outro/CTA | ✅ implemented |
 | Remotion overlay backend (M6): animated **word-pop** captions + graphics, transparent ProRes 4444 overlay composited over the FFmpeg base (`--remotion`) | ✅ implemented |
-| CLI (`edit`/`plan`/`analyze`/`doctor`/`presets`), batch, caching, config/presets | ✅ implemented |
-| OpenCV face tracking / auto-reframe, auto B-roll, AI thumbnails/titles | 🟡 scaffolded (see roadmap M10+) |
+| Face tracking / **auto-reframe** (M10): OpenCV sidecar detects faces; the vertical crop follows the subject (`--reframe face\|auto`) | ✅ implemented |
+| **Auto B-roll** (M10): full-frame cutaways at strong moments, resolved from a local library (`--broll`) | ✅ implemented |
+| **AI titles / hashtags / descriptions** (M10): metadata sidecar via OpenRouter + offline rule-based fallback (`vide metadata`) | ✅ implemented |
+| CLI (`edit`/`plan`/`analyze`/`metadata`/`doctor`/`presets`), batch, caching, config/presets | ✅ implemented |
+| AI thumbnails, brand kits, timeline editor, cloud rendering | 🟡 scaffolded / future (see roadmap M10+) |
 
 The design docs the code was built against:
 
@@ -56,7 +59,17 @@ node dist/cli/index.js plan input.mp4 --mock
 
 # animated word-pop captions via the Remotion overlay backend:
 node dist/cli/index.js edit input.mp4 --preset hormozi --remotion
+
+# face-tracking auto-reframe + auto b-roll cutaways:
+node dist/cli/index.js edit input.mp4 --reframe auto --broll
+
+# just the title / hashtags / description:
+node dist/cli/index.js metadata input.mp4
 ```
+
+Auto-reframe needs `pip install 'opencv-python-headless<5'` (a frontal-face cascade is
+bundled in `assets/models`). Auto b-roll draws from your own clips in `assets/broll`
+(see its README). Both degrade gracefully — no face or no clip just falls back.
 
 Two caption engines: the default **FFmpeg** path burns word-synced ASS captions (fast,
 zero extra deps); `--remotion` renders an animated transparent overlay (word-pop, springs)
@@ -125,8 +138,12 @@ scripts/whisper_worker.py   presets/*.json   assets/{fonts,luts,sfx,emoji,music}
 
 ## What's next (roadmap)
 
-M6 wires the Remotion overlay backend for richer animated captions/graphics; M8 adds music
-ducking, SFX, emoji, callouts, lower-thirds, and camera shake rendering; M10+ covers face tracking,
-auto B-roll, AI thumbnails/titles, and batch/cloud scale. All slot into existing seams — see
-[`docs/ROADMAP.md`](./docs/ROADMAP.md). The plan/renderer wall means new intelligence extends the
-schema + a prompt, and new capability adds a feature module — never a rewrite.
+Implemented through M10: the full FFmpeg effects suite (M8), the Remotion overlay backend (M6),
+face-tracking auto-reframe, auto B-roll, and AI titles/hashtags/descriptions. Still open: AI
+thumbnails, brand kits, a timeline editor over the persisted Edit Plan, and batch/cloud scale —
+see [`docs/ROADMAP.md`](./docs/ROADMAP.md). The plan/renderer wall means new intelligence extends
+the schema + a prompt, and new capability adds a feature module — never a rewrite.
+
+`scripts/whisper_worker.py` (transcription) and `scripts/face_worker.py` (face detection) are the
+two Python sidecars; everything else is TypeScript. `assets/{models,broll,fonts,luts,sfx,music,emoji}`
+hold the optional local assets.

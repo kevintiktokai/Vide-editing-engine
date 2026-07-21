@@ -33,7 +33,7 @@ describe('ASS captions', () => {
   });
 });
 
-const NO_ASSETS = { assPath: null, musicPath: null, sfx: [], emojis: [] };
+const NO_ASSETS = { assPath: null, musicPath: null, sfx: [], emojis: [], broll: [] };
 
 describe('filtergraph', () => {
   it('builds a single-pass concat graph with reframe + subtitles + audio chain', async () => {
@@ -82,6 +82,7 @@ describe('filtergraph', () => {
       musicPath: '/music/bed.mp3',
       sfx: [{ path: '/sfx/whoosh.wav', at: 2.5, gainDb: -6 }],
       emojis: [{ path: '/emoji/1f525.png', start: 2.5, end: 3.5, position: 'auto' }],
+      broll: [],
     });
     // source + music + sfx + emoji = 3 extra inputs
     expect(fg.extraInputs).toHaveLength(3);
@@ -89,6 +90,17 @@ describe('filtergraph', () => {
     expect(fg.filterComplex).toContain('adelay=2500:all=1');
     expect(fg.filterComplex).toContain('overlay=');
     expect(fg.filterComplex).toContain('amix=inputs=3');
+  });
+
+  it('wires a b-roll cutaway as a looped input overlaid full-frame during its interval', async () => {
+    const transcript = await fixtureTranscript();
+    const report = fixtureReport(transcript);
+    const probe = fixtureProbe({ durationSec: report.durationSec });
+    const plan = parseEditPlan({ bRoll: [{ at: { moment: 'm_1' }, query: 'city', durationSec: 2 }] });
+    const graph = compile({ plan, probe, transcript, report });
+    const fg = buildFilterGraph(graph, { ...NO_ASSETS, broll: [{ path: '/broll/city.mp4', start: 1, end: 3 }] });
+    expect(fg.extraInputs.flat().join(' ')).toContain('-stream_loop -1 -i /broll/city.mp4');
+    expect(fg.filterComplex).toContain('overlay=0:0:enable=');
   });
 
   it('emits shake, progress bar, callout and outro filters when requested', async () => {

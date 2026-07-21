@@ -4,6 +4,7 @@ import {
   runAnalyze,
   runDoctor,
   runEdit,
+  runMetadata,
   runPlan,
   runPresets,
   type EditCliOptions,
@@ -20,6 +21,8 @@ interface RawOptions {
   removeSilence?: boolean; // --no-remove-silence => false
   removeFillers?: boolean; // --no-remove-fillers => false
   captions?: boolean; // --no-captions => false
+  reframe?: EditCliOptions['reframe'];
+  broll?: boolean; // --broll => autoBroll true
   remotion?: boolean; // --remotion => overlayEngine 'remotion'
   keepTemp?: boolean; // --keep-temp => true
   whisperModel?: EditCliOptions['whisperModel'];
@@ -41,6 +44,8 @@ function toCliOptions(raw: RawOptions): EditCliOptions {
     removeSilence: raw.removeSilence,
     removeFillers: raw.removeFillers,
     addCaptions: raw.captions,
+    reframe: raw.reframe,
+    autoBroll: raw.broll,
     overlayEngine: raw.remotion ? 'remotion' : undefined,
     keepTemp: raw.keepTemp,
     whisperModel: raw.whisperModel,
@@ -64,6 +69,8 @@ function withEditOptions(cmd: Command): Command {
     .option('--no-remove-silence', 'keep silences')
     .option('--no-remove-fillers', 'keep filler words')
     .option('--no-captions', 'disable captions')
+    .option('--reframe <mode>', 'vertical reframing: static | face | auto (face tracking via OpenCV)')
+    .option('--broll', 'insert b-roll cutaways at strong moments (from assets/broll)')
     .option('--whisper-model <size>', 'tiny | base | small | medium | large-v3')
     .option('--remotion', 'render animated captions/graphics via the Remotion overlay backend')
     .option('--mock', 'use the mock transcriber (no Python/Whisper needed)')
@@ -99,6 +106,12 @@ async function main(): Promise<void> {
     program.command('analyze <input>').description('Analyze a video and print the Signals summary'),
   ).action(async (input: string, raw: RawOptions) => {
     process.exitCode = await runAnalyze(input, toCliOptions(raw));
+  });
+
+  withEditOptions(
+    program.command('metadata <input>').description('Generate a title, hashtags, and description'),
+  ).action(async (input: string, raw: RawOptions) => {
+    process.exitCode = await runMetadata(input, toCliOptions(raw));
   });
 
   program

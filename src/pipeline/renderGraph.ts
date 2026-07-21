@@ -23,6 +23,19 @@ export interface KeptSegment {
   outputStart: number;
 }
 
+/** A smoothed face-centre sample on the OUTPUT timeline (normalised 0..1 of the source). */
+export interface ReframeTrackPoint {
+  t: number;
+  cx: number;
+  cy: number;
+}
+
+export interface ResolvedReframe {
+  mode: 'static' | 'face';
+  /** Empty for static; otherwise a smoothed face-centre track driving the crop. */
+  track: ReframeTrackPoint[];
+}
+
 export interface OutputZoom {
   start: number; // output seconds
   end: number;
@@ -90,6 +103,15 @@ export interface OutputLowerThird {
   subtitle?: string;
 }
 
+export interface OutputBRoll {
+  start: number;
+  end: number;
+  /** Keyword(s) used to resolve a clip from the local b-roll library. */
+  query: string;
+  /** Explicit asset path if the plan supplied one. */
+  asset: string | null;
+}
+
 export interface RenderGraph {
   source: string;
   probe: MediaProbe;
@@ -98,6 +120,7 @@ export interface RenderGraph {
   /** Kept source slices, in order, with their output offsets. */
   segments: KeptSegment[];
   outputDurationSec: number;
+  reframe: ResolvedReframe;
   color: ColorGrade;
   audio: AudioTreatment;
   music: Music;
@@ -108,6 +131,7 @@ export interface RenderGraph {
   callouts: OutputCallout[];
   emojis: OutputEmoji[];
   lowerThirds: OutputLowerThird[];
+  bRoll: OutputBRoll[];
   progressBar: ProgressBar;
   outro: Outro;
   /** Non-fatal notes surfaced by the compiler (dropped anchors, snaps, ...). */

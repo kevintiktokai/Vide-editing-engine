@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { stageLogger } from '../utils/logger.js';
 import { humanDuration } from '../utils/time.js';
 import { hashFile, hashJson } from '../utils/hash.js';
@@ -11,7 +12,8 @@ import { probeMedia } from '../analysis/probe.js';
 import { extractAudio } from '../analysis/audioExtract.js';
 import { selectTranscriber, type TranscriberKind } from '../analysis/transcribe/index.js';
 import { analyze } from '../analysis/report.js';
-import { createDirector, RuleBasedDirector } from '../agents/index.js';
+import { createDirector, createMetadataAgent, RuleBasedDirector } from '../agents/index.js';
+import type { VideoMetadata } from '../schema/metadata.js';
 import { normalizeExport } from '../renderer/export.js';
 import { EditPlanSchema } from '../schema/editPlan.js';
 import { compile } from './compiler.js';
@@ -42,6 +44,7 @@ export interface EditOutcome {
   plan: EditPlan;
   transcript: Transcript;
   report: AnalysisReport;
+  metadata: VideoMetadata | null;
   render: RenderResult | null;
   workspaceRoot: string;
   sidecars: Record<string, string>;
@@ -77,8 +80,14 @@ export async function edit(inputPath: string, options: EditOptions): Promise<Edi
   sidecars.transcript = await ws.writeJson('transcript.json', transcript);
   log.info({ words: transcript.words.length, engine: transcript.engine }, 'transcribed');
 
-  // 3. Analysis.
-  const report = await analyze({ transcript, asrWavPath: audio.asrWav });
+  // 3. Analysis (face detection only when auto-reframe is requested).
+  const report = await analyze({
+    transcript,
+    asrWavPath: audio.asrWav,
+    videoPath: abs,
+    detectFaces: config.reframe !== 'static',
+    signal: options.signal,
+  });
   sidecars.report = await ws.writeJson('report.json', report);
 
   // 4. Direct -> Edit Plan (with optional fallback to the offline rule director).
@@ -87,14 +96,22 @@ export async function edit(inputPath: string, options: EditOptions): Promise<Edi
   plan = EditPlanSchema.parse({ ...plan, export: normalizeExport(plan.export) });
   sidecars.plan = await ws.writeJson('edit-plan.json', plan);
 
-  // 5. Compile -> RenderGraph.
+  // 5. Metadata (title / hashtags / description) sidecar.
+  let metadata: VideoMetadata | null = null;
+  if (config.generateMetadata) {
+    metadata = await createMetadataAgent(config).generate({ transcript, report, signal: options.signal });
+    sidecars.metadata = await ws.writeJson('metadata.json', metadata);
+    log.info({ title: metadata.title, tags: metadata.hashtags.length }, 'metadata generated');
+  }
+
+  // 6. Compile -> RenderGraph.
   const graph = compile({ plan, probe, transcript, report });
   sidecars.graph = await ws.writeJson('render-graph.json', graph);
   for (const w of graph.warnings) log.warn(w);
 
   if (options.dryRun) {
     log.info({ elapsed: humanDuration(Date.now() - started) }, 'dry-run complete (no render)');
-    return { outputPath: null, plan, transcript, report, render: null, workspaceRoot: ws.root, sidecars };
+    return { outputPath: null, plan, transcript, report, metadata, render: null, workspaceRoot: ws.root, sidecars };
   }
 
   // 6. Render.
@@ -107,10 +124,17 @@ export async function edit(inputPath: string, options: EditOptions): Promise<Edi
     signal: options.signal,
   });
 
+  // Persist metadata next to the final video (survives workspace cleanup).
+  if (metadata) {
+    const metaOut = `${outputPath.replace(/\.[^.]+$/, '')}.metadata.json`;
+    await writeFile(metaOut, `${JSON.stringify(metadata, null, 2)}\n`, 'utf8');
+    sidecars.metadata = metaOut;
+  }
+
   if (!config.keepTemp) await ws.cleanup();
   log.info({ out: outputPath, elapsed: humanDuration(Date.now() - started) }, 'edit complete');
 
-  return { outputPath, plan, transcript, report, render, workspaceRoot: ws.root, sidecars };
+  return { outputPath, plan, transcript, report, metadata, render, workspaceRoot: ws.root, sidecars };
 }
 
 async function directWithFallback(

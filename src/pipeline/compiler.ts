@@ -8,6 +8,7 @@ import type { Transcript, TranscriptWord } from '../schema/transcript.js';
 import type { Anchor, EditPlan } from '../schema/editPlan.js';
 import type {
   KeptSegment,
+  OutputBRoll,
   OutputCallout,
   OutputCaptionCard,
   OutputCaptionWord,
@@ -17,6 +18,8 @@ import type {
   OutputShake,
   OutputZoom,
   RenderGraph,
+  ReframeTrackPoint,
+  ResolvedReframe,
 } from './renderGraph.js';
 
 const log = stageLogger('compiler');
@@ -123,25 +126,27 @@ export function compile(input: CompileInput): RenderGraph {
     return { out: clamp(bestOut, 0, outputDurationSec), snapped: true };
   };
 
+  // Fit a timed window inside the output: an anchor near the end pulls its window
+  // back so the effect keeps its full duration instead of collapsing to zero length.
+  const fitWindow = (out: number, durationSec: number): { start: number; end: number } => {
+    const start = Math.max(0, Math.min(out, outputDurationSec - durationSec));
+    return { start, end: Math.min(outputDurationSec, start + durationSec) };
+  };
+
   // 3. Zooms.
   const zooms: OutputZoom[] = [];
   for (const z of plan.zoomEffects) {
     const src = resolveAnchor(z.at, 'start');
     const { out, snapped } = mapToOutput(src);
     if (snapped) warnings.push(`zoom anchor at ${src.toFixed(2)}s fell in a cut; snapped`);
-    zooms.push({
-      start: out,
-      end: clamp(out + z.durationSec, 0, outputDurationSec),
-      scale: z.scale,
-      kind: z.kind,
-      ease: z.ease,
-    });
+    const { start, end } = fitWindow(out, z.durationSec);
+    zooms.push({ start, end, scale: z.scale, kind: z.kind, ease: z.ease });
   }
 
   // 4. Camera shakes.
   const shakes: OutputShake[] = plan.cameraShake.map((s) => {
-    const { out } = mapToOutput(resolveAnchor(s.at, 'start'));
-    return { start: out, end: clamp(out + s.durationSec, 0, outputDurationSec), intensity: s.intensity };
+    const { start, end } = fitWindow(mapToOutput(resolveAnchor(s.at, 'start')).out, s.durationSec);
+    return { start, end, intensity: s.intensity };
   });
 
   // 5. Sound effects & callouts.
@@ -151,40 +156,35 @@ export function compile(input: CompileInput): RenderGraph {
     gainDb: s.gainDb,
   }));
   const callouts: OutputCallout[] = plan.callouts.map((c) => {
-    const { out } = mapToOutput(resolveAnchor(c.at, 'start'));
-    return {
-      start: out,
-      end: clamp(out + c.durationSec, 0, outputDurationSec),
-      text: c.text,
-      style: c.style,
-      position: c.position,
-    };
+    const { start, end } = fitWindow(mapToOutput(resolveAnchor(c.at, 'start')).out, c.durationSec);
+    return { start, end, text: c.text, style: c.style, position: c.position };
   });
 
   const emojis: OutputEmoji[] = plan.emojiOverlays.map((e) => {
-    const { out } = mapToOutput(resolveAnchor(e.at, 'start'));
-    return {
-      start: out,
-      end: clamp(out + e.durationSec, 0, outputDurationSec),
-      emoji: e.emoji,
-      position: e.position,
-    };
+    const { start, end } = fitWindow(mapToOutput(resolveAnchor(e.at, 'start')).out, e.durationSec);
+    return { start, end, emoji: e.emoji, position: e.position };
   });
 
   const lowerThirds: OutputLowerThird[] = plan.lowerThirds.map((l) => {
-    const { out } = mapToOutput(resolveAnchor(l.at, 'start'));
-    return {
-      start: out,
-      end: clamp(out + l.durationSec, 0, outputDurationSec),
-      title: l.title,
-      subtitle: l.subtitle,
-    };
+    const { start, end } = fitWindow(mapToOutput(resolveAnchor(l.at, 'start')).out, l.durationSec);
+    return { start, end, title: l.title, subtitle: l.subtitle };
+  });
+
+  const bRoll: OutputBRoll[] = plan.bRoll.map((b) => {
+    const { start, end } = fitWindow(mapToOutput(resolveAnchor(b.at, 'start')).out, b.durationSec);
+    return { start, end, query: b.query, asset: b.asset };
   });
 
   // 6. Captions: remap words onto the output timeline, then chunk into cards.
   const captions = plan.captions.enabled
     ? buildCaptions(plan, transcript.words, segments, outputDurationSec, warnings)
     : null;
+
+  // 6b. Reframe: build a smoothed face-follow track (output timeline) or stay static.
+  const reframe =
+    plan.reframe?.mode === 'face'
+      ? buildReframeTrack(report.faces, mapToOutput, warnings)
+      : { mode: 'static' as const, track: [] };
 
   // 7. Semantic lint.
   lint({ segments, outputDurationSec, probe });
@@ -196,6 +196,7 @@ export function compile(input: CompileInput): RenderGraph {
     seed: plan.meta.seed,
     segments,
     outputDurationSec,
+    reframe,
     color: plan.colorGrade,
     audio: plan.audio,
     music: plan.music,
@@ -206,6 +207,7 @@ export function compile(input: CompileInput): RenderGraph {
     callouts,
     emojis,
     lowerThirds,
+    bRoll,
     progressBar: plan.progressBar,
     outro: plan.outro,
     warnings,
@@ -282,6 +284,57 @@ function buildCaptions(
     uppercase: cap.uppercase,
     cards,
   };
+}
+
+/**
+ * Turn face samples (source time) into a smoothed centre track on the output
+ * timeline: drop faces that fell in cuts, map to output time, moving-average
+ * smooth, and downsample so the ffmpeg crop expression stays bounded.
+ */
+function buildReframeTrack(
+  faces: AnalysisReport['faces'],
+  mapToOutput: (t: number) => { out: number; snapped: boolean },
+  warnings: string[],
+): ResolvedReframe {
+  if (faces.length === 0) {
+    warnings.push('reframe mode=face but no faces detected; using static crop');
+    return { mode: 'static', track: [] };
+  }
+
+  const raw: ReframeTrackPoint[] = [];
+  for (const f of faces) {
+    const { out, snapped } = mapToOutput(f.t);
+    if (snapped) continue; // face sample landed in a removed region
+    raw.push({ t: out, cx: f.box[0] + f.box[2] / 2, cy: f.box[1] + f.box[3] / 2 });
+  }
+  raw.sort((a, b) => a.t - b.t);
+  if (raw.length === 0) return { mode: 'static', track: [] };
+
+  // Moving-average smooth (window 3) to remove detector jitter.
+  const smoothed: ReframeTrackPoint[] = raw.map((_, i) => {
+    const lo = Math.max(0, i - 1);
+    const hi = Math.min(raw.length - 1, i + 1);
+    let cx = 0;
+    let cy = 0;
+    for (let j = lo; j <= hi; j++) {
+      cx += raw[j]!.cx;
+      cy += raw[j]!.cy;
+    }
+    const n = hi - lo + 1;
+    return { t: raw[i]!.t, cx: cx / n, cy: cy / n };
+  });
+
+  // Downsample to >= 0.4s spacing to bound the crop expression size.
+  const track: ReframeTrackPoint[] = [];
+  for (const p of smoothed) {
+    const prev = track[track.length - 1];
+    if (!prev || p.t - prev.t >= 0.4) track.push(p);
+  }
+  if (track.length && smoothed.length) {
+    const last = smoothed[smoothed.length - 1]!;
+    if (track[track.length - 1]!.t < last.t) track.push(last);
+  }
+  return { mode: 'face', track };
 }
 
 function lint(args: { segments: KeptSegment[]; outputDurationSec: number; probe: MediaProbe }): void {
