@@ -23,6 +23,7 @@ interface RawOptions {
   captions?: boolean; // --no-captions => false
   reframe?: EditCliOptions['reframe'];
   broll?: boolean; // --broll => autoBroll true
+  quality?: EditCliOptions['quality'];
   remotion?: boolean; // --remotion => overlayEngine 'remotion'
   keepTemp?: boolean; // --keep-temp => true
   whisperModel?: EditCliOptions['whisperModel'];
@@ -46,6 +47,7 @@ function toCliOptions(raw: RawOptions): EditCliOptions {
     addCaptions: raw.captions,
     reframe: raw.reframe,
     autoBroll: raw.broll,
+    quality: raw.quality,
     overlayEngine: raw.remotion ? 'remotion' : undefined,
     keepTemp: raw.keepTemp,
     whisperModel: raw.whisperModel,
@@ -71,6 +73,7 @@ function withEditOptions(cmd: Command): Command {
     .option('--no-captions', 'disable captions')
     .option('--reframe <mode>', 'vertical reframing: static | face | auto (face tracking via OpenCV)')
     .option('--broll', 'insert b-roll cutaways at strong moments (from assets/broll)')
+    .option('--quality <level>', 'encode quality: fast (preview) | balanced | high (premium)')
     .option('--whisper-model <size>', 'tiny | base | small | medium | large-v3')
     .option('--remotion', 'render animated captions/graphics via the Remotion overlay backend')
     .option('--mock', 'use the mock transcriber (no Python/Whisper needed)')

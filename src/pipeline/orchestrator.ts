@@ -92,8 +92,11 @@ export async function edit(inputPath: string, options: EditOptions): Promise<Edi
 
   // 4. Direct -> Edit Plan (with optional fallback to the offline rule director).
   let plan = await directWithFallback(config, { transcript, report, signal: options.signal }, options.fallbackToRule ?? true);
-  // Resolve export geometry/bitrate from the chosen target.
-  plan = EditPlanSchema.parse({ ...plan, export: normalizeExport(plan.export) });
+  // Resolve export geometry/bitrate from the chosen target + encode quality.
+  plan = EditPlanSchema.parse({
+    ...plan,
+    export: { ...normalizeExport(plan.export), quality: config.quality },
+  });
   sidecars.plan = await ws.writeJson('edit-plan.json', plan);
 
   // 5. Metadata (title / hashtags / description) sidecar.

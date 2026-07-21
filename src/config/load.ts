@@ -21,6 +21,7 @@ export interface ConfigOverrides {
   addCaptions?: boolean;
   reframe?: VideConfig['reframe'];
   autoBroll?: boolean;
+  quality?: VideConfig['quality'];
   overlayEngine?: VideConfig['overlayEngine'];
   keepTemp?: boolean;
   whisperModel?: VideConfig['whisper']['model'];
@@ -58,6 +59,7 @@ export function loadConfig(overrides: ConfigOverrides = {}, configPath?: string)
     ...(overrides.addCaptions !== undefined ? { addCaptions: overrides.addCaptions } : {}),
     ...(overrides.reframe ? { reframe: overrides.reframe } : {}),
     ...(overrides.autoBroll !== undefined ? { autoBroll: overrides.autoBroll } : {}),
+    ...(overrides.quality ? { quality: overrides.quality } : {}),
     ...(overrides.overlayEngine ? { overlayEngine: overrides.overlayEngine } : {}),
     ...(overrides.keepTemp !== undefined ? { keepTemp: overrides.keepTemp } : {}),
     provider: {

@@ -5,6 +5,46 @@ import { buildFilterGraph, type RenderAssets } from './filtergraph.js';
 
 const log = stageLogger('render');
 
+/**
+ * Shared video-encode args: quality-driven rate control and Rec.709 colour tagging
+ * so players interpret the graded colour correctly. `high` uses a slow preset and a
+ * visually-lossless capped CRF; the final yuv420p conversion dithers the high-bit
+ * grade down to clean 8-bit.
+ */
+function videoEncodeArgs(graph: RenderGraph): string[] {
+  const { vcodec, bitrateKbps, quality } = graph.export;
+  const codec = vcodec === 'hevc' ? 'libx265' : 'libx264';
+  const args = ['-c:v', codec];
+
+  if (quality === 'high') {
+    args.push(
+      '-preset', 'slow',
+      '-crf', codec === 'libx265' ? '22' : '19',
+      '-maxrate', `${bitrateKbps * 2}k`,
+      '-bufsize', `${bitrateKbps * 3}k`,
+    );
+  } else if (quality === 'balanced') {
+    args.push(
+      '-preset', 'medium',
+      '-b:v', `${bitrateKbps}k`,
+      '-maxrate', `${Math.round(bitrateKbps * 1.5)}k`,
+      '-bufsize', `${bitrateKbps * 2}k`,
+    );
+  } else {
+    args.push('-preset', 'veryfast', '-b:v', `${bitrateKbps}k`);
+  }
+
+  args.push(
+    '-pix_fmt', 'yuv420p',
+    // Tag Rec.709 so the graded colour is played back correctly.
+    '-color_primaries', 'bt709',
+    '-color_trc', 'bt709',
+    '-colorspace', 'bt709',
+    '-color_range', 'tv',
+  );
+  return args;
+}
+
 export interface FfmpegRenderOptions {
   outputPath: string;
   assets: RenderAssets;
@@ -22,8 +62,7 @@ export async function renderBase(graph: RenderGraph, options: FfmpegRenderOption
   const fg = buildFilterGraph(graph, options.assets, {
     overlayHandledByRemotion: options.overlayHandledByRemotion,
   });
-  const { width, height, fps, bitrateKbps, faststart } = graph.export;
-  const vcodec = graph.export.vcodec === 'hevc' ? 'libx265' : 'libx264';
+  const { width, height, fps, faststart } = graph.export;
 
   const args: string[] = ['-i', graph.source];
   for (const group of fg.extraInputs) args.push(...group);
@@ -35,18 +74,7 @@ export async function renderBase(graph: RenderGraph, options: FfmpegRenderOption
     fg.videoOut,
     '-map',
     fg.audioOut,
-    '-c:v',
-    vcodec,
-    '-preset',
-    'medium',
-    '-b:v',
-    `${bitrateKbps}k`,
-    '-maxrate',
-    `${Math.round(bitrateKbps * 1.5)}k`,
-    '-bufsize',
-    `${bitrateKbps * 2}k`,
-    '-pix_fmt',
-    'yuv420p',
+    ...videoEncodeArgs(graph),
     '-r',
     String(fps),
     '-c:a',
@@ -89,8 +117,7 @@ export interface OverlayCompositeOptions {
  * of the video; audio is copied.
  */
 export async function overlayComposite(graph: RenderGraph, options: OverlayCompositeOptions): Promise<void> {
-  const { width, height, fps, bitrateKbps, faststart } = graph.export;
-  const vcodec = graph.export.vcodec === 'hevc' ? 'libx265' : 'libx264';
+  const { width, height, fps, faststart } = graph.export;
 
   const args = [
     '-i',
@@ -103,18 +130,7 @@ export async function overlayComposite(graph: RenderGraph, options: OverlayCompo
     '[v]',
     '-map',
     '0:a?',
-    '-c:v',
-    vcodec,
-    '-preset',
-    'medium',
-    '-b:v',
-    `${bitrateKbps}k`,
-    '-maxrate',
-    `${Math.round(bitrateKbps * 1.5)}k`,
-    '-bufsize',
-    `${bitrateKbps * 2}k`,
-    '-pix_fmt',
-    'yuv420p',
+    ...videoEncodeArgs(graph),
     '-c:a',
     'copy',
     '-t',

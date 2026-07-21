@@ -81,11 +81,18 @@ expressed against **anchors** the analysis stage produced.
     "fadeInSec": 0.5, "fadeOutSec": 1.0
   },
 
-  "colorGrade": {                    // one of the six presets, or a LUT
+  "colorGrade": {                    // premium grade: correction -> creative look
     "preset": "warm-cinematic" | "modern-tech" | "high-contrast" | "soft" | "natural" | "creator",
-    "lut": null,                     // optional path to .cube, overrides preset
-    "intensity": 0.8
+    "lut": null,                     // optional path to .cube (tetrahedral interp); intensity blends it
+    "intensity": 0.85,
+    "correction": {                  // technical neutralisation before the creative grade
+      "exposure": 0.0,               // stops
+      "temperatureK": 6500,          // white balance (6500 = neutral)
+      "tint": 0.0                    // + magenta / - green
+    }
   },
+  // Presets grade in a 10-bit working space (no banding), apply three-way split-toning
+  // + skin-safe vibrance, and the output is dithered to Rec.709-tagged 8-bit.
 
   "progressBar": { "enabled": true, "position": "top", "color": "#FFE600", "heightPx": 8 },
 

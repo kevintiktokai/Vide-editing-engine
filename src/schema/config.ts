@@ -36,6 +36,8 @@ export const VideConfigSchema = z.object({
   autoBroll: z.boolean().default(false),
   /** Generate a title / hashtags / description sidecar (metadata.json). */
   generateMetadata: z.boolean().default(true),
+  /** Encode quality/speed: 'high' (premium, slow), 'balanced', or 'fast' (previews). */
+  quality: z.enum(['fast', 'balanced', 'high']).default('high'),
   /** How overlay graphics render: 'ffmpeg' (ASS + filters) or 'remotion' (animated). */
   overlayEngine: z.enum(['ffmpeg', 'remotion']).default('ffmpeg'),
   whisper: WhisperConfigSchema.default({}),

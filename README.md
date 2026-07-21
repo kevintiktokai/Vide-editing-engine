@@ -23,6 +23,7 @@ rule-based director (no API key needed) or by an LLM via OpenRouter.
 | Directors: rule-based (offline) + LLM (OpenRouter, repair loop, fallback) | ✅ implemented |
 | Renderer: FFmpeg base (cuts, reframe, color, punch-ins, ASS captions, audio) + export presets | ✅ implemented |
 | Effects (M8): background music + sidechain **ducking**, SFX, emoji overlays, callouts, lower-thirds, progress bar, camera shake, outro/CTA | ✅ implemented |
+| **Premium color**: correction (exposure/WB/tint) → creative grade in a 10-bit working space (no banding), three-way split-toning + skin-safe vibrance, `.cube` LUTs (tetrahedral + intensity blend), Rec.709-tagged output, quality-tiered encode | ✅ implemented |
 | Remotion overlay backend (M6): animated **word-pop** captions + graphics, transparent ProRes 4444 overlay composited over the FFmpeg base (`--remotion`) | ✅ implemented |
 | Face tracking / **auto-reframe** (M10): OpenCV sidecar detects faces; the vertical crop follows the subject (`--reframe face\|auto`) | ✅ implemented |
 | **Auto B-roll** (M10): full-frame cutaways at strong moments, resolved from a local library (`--broll`) | ✅ implemented |

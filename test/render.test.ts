@@ -1,20 +1,52 @@
 import { describe, it, expect } from 'vitest';
 import { compile } from '../src/pipeline/compiler.js';
 import { buildFilterGraph } from '../src/renderer/ffmpeg/filtergraph.js';
-import { buildColorFilters } from '../src/color/filter.js';
+import { buildColorStage } from '../src/color/filter.js';
 import { buildAssDocument } from '../src/captions/ass.js';
 import { parseEditPlan } from '../src/schema/validate.js';
 import { fixtureProbe, fixtureReport, fixtureTranscript } from './helpers.js';
 
-describe('color filters', () => {
-  it('emits eq for a preset and nothing for "none"', () => {
-    expect(buildColorFilters(parseEditPlan({}).colorGrade)).toContainEqual(expect.stringContaining('eq='));
-    expect(buildColorFilters({ preset: 'none', lut: null, intensity: 1 })).toEqual([]);
+const grade = (o: Record<string, unknown>) => parseEditPlan({ colorGrade: o }).colorGrade;
+
+describe('premium color stage', () => {
+  it('grades in a high-bit working space and returns a labeled fragment; null for none', () => {
+    const stage = buildColorStage(grade({ preset: 'creator' }), 'in', 'out');
+    expect(stage).toContain('format=yuv444p10le'); // high-bit, no banding
+    expect(stage).toContain('eq=');
+    expect(stage).toMatch(/^\[in\].*\[out\]$/);
+    expect(buildColorStage(grade({ preset: 'none' }), 'in', 'out')).toBeNull();
   });
 
-  it('scales grade toward neutral at low intensity', () => {
-    const full = buildColorFilters({ preset: 'high-contrast', lut: null, intensity: 1 })[0]!;
-    const weak = buildColorFilters({ preset: 'high-contrast', lut: null, intensity: 0.1 })[0]!;
+  it('applies three-way split-toning and skin-safe vibrance', () => {
+    const stage = buildColorStage(grade({ preset: 'warm-cinematic' }), 'in', 'out')!;
+    expect(stage).toContain('colorbalance=');
+    expect(stage).toContain('rs='); // shadow tone
+    expect(stage).toContain('rh='); // highlight tone
+    expect(stage).toContain('vibrance=');
+  });
+
+  it('applies correction (exposure / white balance / tint) before the creative grade', () => {
+    const stage = buildColorStage(
+      grade({ preset: 'natural', correction: { exposure: 1, temperatureK: 5000, tint: 0.2 } }),
+      'in',
+      'out',
+    )!;
+    expect(stage).toContain('exposure=exposure=1');
+    expect(stage).toContain('colortemperature=temperature=5000');
+    expect(stage.indexOf('exposure=')).toBeLessThan(stage.indexOf('eq=')); // correction precedes grade
+  });
+
+  it('applies a LUT with tetrahedral interpolation and an intensity blend', () => {
+    // buildColorStage only checks the LUT file exists; any real file works for the string test.
+    const stage = buildColorStage(grade({ lut: 'package.json', intensity: 0.5 }), 'in', 'out')!;
+    expect(stage).toContain('lut3d=');
+    expect(stage).toContain('interp=tetrahedral');
+    expect(stage).toContain('blend='); // intensity < 1 => blend with source
+  });
+
+  it('scales the look toward neutral at low intensity', () => {
+    const full = buildColorStage(grade({ preset: 'high-contrast', intensity: 1 }), 'in', 'out');
+    const weak = buildColorStage(grade({ preset: 'high-contrast', intensity: 0.1 }), 'in', 'out');
     expect(full).not.toEqual(weak);
   });
 });

@@ -1,4 +1,4 @@
-import { buildColorFilters } from '../../color/index.js';
+import { buildColorStage } from '../../color/index.js';
 import { buildAudioMix, type MixSources } from '../../audio/mix.js';
 import {
   buildCalloutFilters,
@@ -104,9 +104,9 @@ export function buildFilterGraph(
   stmts.push(`[${cur}]${reframeFilters.join(',')},fps=${fmt(fps)}[reframed]`);
   cur = 'reframed';
 
-  const colorFilters = buildColorFilters(graph.color);
-  if (colorFilters.length) {
-    stmts.push(`[${cur}]${colorFilters.join(',')}[graded]`);
+  const colorStage = buildColorStage(graph.color, cur, 'graded');
+  if (colorStage) {
+    stmts.push(colorStage);
     cur = 'graded';
   }
 

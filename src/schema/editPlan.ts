@@ -140,11 +140,24 @@ export const ColorPreset = z.enum([
 ]);
 export type ColorPresetT = z.infer<typeof ColorPreset>;
 
+/**
+ * Technical CORRECTION applied before the creative grade (neutralise, don't stylise):
+ * exposure in stops, white balance (target Kelvin) and green/magenta tint. Neutral by
+ * default, so correction is a no-op unless the AI or user dials it in.
+ */
+export const ColorCorrectionSchema = z.object({
+  exposure: z.number().min(-3).max(3).default(0), // stops
+  temperatureK: z.number().min(2000).max(12000).default(6500), // 6500 = neutral
+  tint: z.number().min(-1).max(1).default(0), // + magenta / - green
+});
+export type ColorCorrection = z.infer<typeof ColorCorrectionSchema>;
+
 export const ColorGradeSchema = z.object({
   preset: ColorPreset.default('natural'),
-  /** Optional path to a .cube LUT; overrides the preset's built-in filter chain. */
+  /** Optional path to a .cube LUT; overrides the preset's built-in creative look. */
   lut: z.string().nullable().default(null),
   intensity: z.number().min(0).max(1).default(0.85),
+  correction: ColorCorrectionSchema.default({ exposure: 0, temperatureK: 6500, tint: 0 }),
 });
 export type ColorGrade = z.infer<typeof ColorGradeSchema>;
 
@@ -201,6 +214,8 @@ export const ExportSchema = z.object({
   vcodec: z.enum(['h264', 'hevc']).default('h264'),
   bitrateKbps: z.number().int().positive().default(8000),
   faststart: z.boolean().default(true),
+  /** Encode quality/speed: 'high' = slow preset + visually-lossless CRF (premium default). */
+  quality: z.enum(['fast', 'balanced', 'high']).default('high'),
 });
 export type ExportSettings = z.infer<typeof ExportSchema>;
 
