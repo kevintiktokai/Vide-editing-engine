@@ -54,10 +54,11 @@ Each milestone ends with a concrete, demoable artifact and its own tests.
   correct geometry). **The pipeline is now end-to-end.**
 
 ### M5 — LLM Director `[L]`
-- `providers/` Claude + OpenAI + Gemini adapters (JSON mode).
+- `providers/` single `OpenRouterProvider` (OpenAI SDK → `openrouter.ai/api/v1`, JSON mode); model
+  selected by ID (`anthropic/…`, `openai/…`, `google/…`). `MockProvider` for tests.
 - `prompts/` templates + few-shots + schema-instruction block; `agents/LLMDirector` with repair loop
   and map-reduce for long transcripts; plan caching.
-- **Exit:** `vide edit raw.mp4 --provider claude` produces an LLM-authored plan that renders; A/B vs rule baseline.
+- **Exit:** `vide edit raw.mp4 --model anthropic/claude-...` produces an LLM-authored plan that renders; A/B vs rule baseline.
 
 ### M6 — Captions (Remotion) `[XL]` ⭐
 - `remotion/` project; `captions/` planner + Remotion compositions: word-level, active-word highlight,

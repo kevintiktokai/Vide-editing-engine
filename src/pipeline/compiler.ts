@@ -1,0 +1,291 @@
+import { VideError } from '../utils/errors.js';
+import { stageLogger } from '../utils/logger.js';
+import { clamp } from '../utils/time.js';
+import { mergeIntervals } from '../utils/intervals.js';
+import type { MediaProbe } from '../schema/media.js';
+import type { AnalysisReport } from '../schema/analysis.js';
+import type { Transcript, TranscriptWord } from '../schema/transcript.js';
+import type { Anchor, EditPlan } from '../schema/editPlan.js';
+import type {
+  KeptSegment,
+  OutputCallout,
+  OutputCaptionCard,
+  OutputCaptionWord,
+  OutputSfx,
+  OutputShake,
+  OutputZoom,
+  RenderGraph,
+} from './renderGraph.js';
+
+const log = stageLogger('compiler');
+
+export interface CompileInput {
+  plan: EditPlan;
+  probe: MediaProbe;
+  transcript: Transcript;
+  report: AnalysisReport;
+}
+
+type Edge = 'start' | 'end';
+
+/**
+ * Lower a validated EditPlan into a concrete RenderGraph: resolve every anchor to
+ * source time, build the kept-segment timeline, remap effects/captions onto the
+ * OUTPUT timeline, and run the semantic lint (pass 2 of validation). The single
+ * place frame/timeline math happens (ARCHITECTURE.md §4, §5).
+ */
+export function compile(input: CompileInput): RenderGraph {
+  const { plan, probe, transcript, report } = input;
+  const warnings: string[] = [];
+  const wordById = new Map(transcript.words.map((w) => [w.id, w]));
+  const momentById = new Map(report.moments.map((m) => [m.id, m]));
+  const silenceById = new Map(report.silences.map((s) => [s.id, s]));
+  const sceneById = new Map(report.scenes.map((s) => [s.id, s]));
+  const duration = probe.durationSec || report.durationSec;
+
+  const resolveAnchor = (anchor: Anchor, edge: Edge): number => {
+    if ('t' in anchor) return clamp(anchor.t, 0, duration);
+    if ('word' in anchor) {
+      const w = wordById.get(anchor.word);
+      if (!w) throw unresolved('word', anchor.word);
+      return clamp(edge === 'end' ? w.end : w.start, 0, duration);
+    }
+    if ('moment' in anchor) {
+      const m = momentById.get(anchor.moment);
+      if (!m) throw unresolved('moment', anchor.moment);
+      return clamp(m.t, 0, duration);
+    }
+    if ('silence' in anchor) {
+      const s = silenceById.get(anchor.silence);
+      if (!s) throw unresolved('silence', anchor.silence);
+      return clamp(edge === 'end' ? s.end : s.start, 0, duration);
+    }
+    const sc = sceneById.get(anchor.scene);
+    if (!sc) throw unresolved('scene', anchor.scene);
+    return clamp(edge === 'end' ? sc.end : sc.start, 0, duration);
+  };
+
+  // 1. Kept segments from cuts (whole clip if none).
+  const rawKeep =
+    plan.cuts.length > 0
+      ? plan.cuts.map((c) => ({
+          start: resolveAnchor(c.keep.from, 'start'),
+          end: resolveAnchor(c.keep.to, 'end'),
+        }))
+      : [{ start: 0, end: duration }];
+
+  const merged = mergeIntervals(
+    rawKeep.filter((k) => k.end > k.start),
+    0.01,
+  );
+  if (merged.length === 0) {
+    throw new VideError('E_PLAN_UNRENDERABLE', 'No content left after cuts (total kept duration is 0)');
+  }
+
+  const segments: KeptSegment[] = [];
+  let cursor = 0;
+  for (const k of merged) {
+    segments.push({ sourceStart: k.start, sourceEnd: k.end, outputStart: cursor });
+    cursor += k.end - k.start;
+  }
+  const outputDurationSec = cursor;
+
+  // 2. source -> output mapping (snapping anchors that fall in removed gaps).
+  const mapToOutput = (
+    sourceT: number,
+  ): { out: number; snapped: boolean } => {
+    for (const seg of segments) {
+      if (sourceT >= seg.sourceStart && sourceT <= seg.sourceEnd) {
+        return { out: seg.outputStart + (sourceT - seg.sourceStart), snapped: false };
+      }
+    }
+    // Not inside any kept slice: snap to the nearest kept boundary.
+    let best = segments[0]!;
+    let bestDist = Infinity;
+    let bestOut = 0;
+    for (const seg of segments) {
+      const dStart = Math.abs(sourceT - seg.sourceStart);
+      const dEnd = Math.abs(sourceT - seg.sourceEnd);
+      if (dStart < bestDist) {
+        bestDist = dStart;
+        best = seg;
+        bestOut = seg.outputStart;
+      }
+      if (dEnd < bestDist) {
+        bestDist = dEnd;
+        best = seg;
+        bestOut = seg.outputStart + (seg.sourceEnd - seg.sourceStart);
+      }
+    }
+    void best;
+    return { out: clamp(bestOut, 0, outputDurationSec), snapped: true };
+  };
+
+  // 3. Zooms.
+  const zooms: OutputZoom[] = [];
+  for (const z of plan.zoomEffects) {
+    const src = resolveAnchor(z.at, 'start');
+    const { out, snapped } = mapToOutput(src);
+    if (snapped) warnings.push(`zoom anchor at ${src.toFixed(2)}s fell in a cut; snapped`);
+    zooms.push({
+      start: out,
+      end: clamp(out + z.durationSec, 0, outputDurationSec),
+      scale: z.scale,
+      kind: z.kind,
+      ease: z.ease,
+    });
+  }
+
+  // 4. Camera shakes.
+  const shakes: OutputShake[] = plan.cameraShake.map((s) => {
+    const { out } = mapToOutput(resolveAnchor(s.at, 'start'));
+    return { start: out, end: clamp(out + s.durationSec, 0, outputDurationSec), intensity: s.intensity };
+  });
+
+  // 5. Sound effects & callouts.
+  const sfx: OutputSfx[] = plan.soundEffects.map((s) => ({
+    at: mapToOutput(resolveAnchor(s.at, 'start')).out,
+    sfx: s.sfx,
+    gainDb: s.gainDb,
+  }));
+  const callouts: OutputCallout[] = plan.callouts.map((c) => {
+    const { out } = mapToOutput(resolveAnchor(c.at, 'start'));
+    return {
+      start: out,
+      end: clamp(out + c.durationSec, 0, outputDurationSec),
+      text: c.text,
+      style: c.style,
+      position: c.position,
+    };
+  });
+
+  // 6. Captions: remap words onto the output timeline, then chunk into cards.
+  const captions = plan.captions.enabled
+    ? buildCaptions(plan, transcript.words, segments, outputDurationSec, warnings)
+    : null;
+
+  // 7. Semantic lint.
+  lint({ segments, outputDurationSec, probe });
+
+  const graph: RenderGraph = {
+    source: probe.path,
+    probe,
+    export: plan.export,
+    seed: plan.meta.seed,
+    segments,
+    outputDurationSec,
+    color: plan.colorGrade,
+    audio: plan.audio,
+    music: plan.music,
+    zooms,
+    shakes,
+    sfx,
+    captions,
+    callouts,
+    progressBar: plan.progressBar,
+    outro: plan.outro,
+    warnings,
+  };
+
+  log.info(
+    { segments: segments.length, outSec: outputDurationSec.toFixed(1), captions: captions?.cards.length ?? 0, warnings: warnings.length },
+    'compiled render graph',
+  );
+  return graph;
+}
+
+function buildCaptions(
+  plan: EditPlan,
+  words: TranscriptWord[],
+  segments: KeptSegment[],
+  outputDurationSec: number,
+  warnings: string[],
+): RenderGraph['captions'] {
+  const cap = plan.captions;
+  const outWords: OutputCaptionWord[] = [];
+
+  for (const w of words) {
+    const seg = segments.find((s) => w.end > s.sourceStart && w.start < s.sourceEnd);
+    if (!seg) continue; // word landed entirely in a cut
+    const clippedStart = Math.max(w.start, seg.sourceStart);
+    const clippedEnd = Math.min(w.end, seg.sourceEnd);
+    // Drop words that only clip in via segment padding (e.g. a removed filler
+    // whose edge the padding re-exposed): require the majority of the word to survive.
+    const wordDur = w.end - w.start;
+    if (wordDur > 0 && clippedEnd - clippedStart < 0.5 * wordDur) continue;
+    const outStart = seg.outputStart + (clippedStart - seg.sourceStart);
+    const outEnd = seg.outputStart + (clippedEnd - seg.sourceStart);
+    if (outEnd <= outStart) continue;
+    outWords.push({
+      text: cap.uppercase ? w.text.toUpperCase() : w.text,
+      start: clamp(outStart, 0, outputDurationSec),
+      end: clamp(outEnd, 0, outputDurationSec),
+    });
+  }
+
+  if (outWords.length === 0) {
+    warnings.push('captions enabled but no words survived the cuts');
+    return null;
+  }
+
+  // Chunk into cards: break on max words per card or a speech gap.
+  const cards: OutputCaptionCard[] = [];
+  const GAP = 0.6;
+  let bucket: OutputCaptionWord[] = [];
+  const flush = () => {
+    if (bucket.length === 0) return;
+    const first = bucket[0]!;
+    const last = bucket[bucket.length - 1]!;
+    cards.push({ start: first.start, end: last.end, words: bucket });
+    bucket = [];
+  };
+  for (const w of outWords) {
+    const prev = bucket[bucket.length - 1];
+    if (prev && (bucket.length >= cap.maxWordsPerCard || w.start - prev.end > GAP)) flush();
+    bucket.push(w);
+  }
+  flush();
+
+  return {
+    style: cap.style,
+    font: cap.font,
+    position: cap.position,
+    fontSizePx: cap.fontSizePx,
+    color: cap.color,
+    activeWordHighlight: cap.activeWordHighlight,
+    stroke: cap.stroke,
+    shadow: cap.shadow,
+    uppercase: cap.uppercase,
+    cards,
+  };
+}
+
+function lint(args: { segments: KeptSegment[]; outputDurationSec: number; probe: MediaProbe }): void {
+  const { segments, outputDurationSec, probe } = args;
+  if (outputDurationSec <= 0.1) {
+    throw new VideError('E_PLAN_UNRENDERABLE', 'Output duration is effectively zero');
+  }
+  // Kept segments must be ordered and non-overlapping (guaranteed by merge, verified here).
+  for (let i = 1; i < segments.length; i++) {
+    const prev = segments[i - 1]!;
+    const cur = segments[i]!;
+    if (cur.sourceStart < prev.sourceEnd - 1e-6) {
+      throw new VideError('E_PLAN_UNRENDERABLE', 'Kept segments overlap after compilation', {
+        detail: { prev, cur },
+      });
+    }
+  }
+  for (const seg of segments) {
+    if (seg.sourceEnd > probe.durationSec + 0.5) {
+      throw new VideError('E_PLAN_UNRENDERABLE', 'A kept segment runs past the end of the source', {
+        detail: seg,
+      });
+    }
+  }
+}
+
+function unresolved(kind: string, id: string): VideError {
+  return new VideError('E_PLAN_UNRENDERABLE', `Unresolvable ${kind} anchor: ${id}`, {
+    hint: `The plan referenced ${kind} "${id}" which is not in the analysis output.`,
+  });
+}

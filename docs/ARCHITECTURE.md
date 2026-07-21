@@ -199,10 +199,14 @@ public contract (in → out).
 
 ### Intelligence
 
-- **`providers/`** — *Why:* isolate every LLM vendor behind one `LLMProvider` interface
-  (`complete(messages, {json, schema}) → text`). *Why it matters:* the brief mandates Claude/OpenAI/
-  Gemini now and Ollama later; without this seam, vendor churn would leak into the director. Handles
-  auth, retries, timeouts, JSON-mode, token accounting, and a `MockProvider` for tests.
+- **`providers/`** — *Why:* isolate the LLM behind one `LLMProvider` interface
+  (`complete(messages, {json, schema}) → text`). **All hosted models are reached through a single
+  OpenRouter gateway** (OpenAI-compatible API at `https://openrouter.ai/api/v1`): Claude, GPT, and
+  Gemini are just model IDs (`anthropic/…`, `openai/…`, `google/…`) passed to one
+  `OpenRouterProvider`, so there is exactly one HTTP client, one auth key (`OPENROUTER_API_KEY`), and
+  one JSON-mode path — no per-vendor SDKs. The interface still lets a local `OllamaProvider` (and a
+  `MockProvider` for tests) slot in later without touching the director. Handles auth, retries,
+  timeouts, JSON-mode/`response_format`, and token accounting.
 - **`prompts/`** — *Why:* prompts are assets, not code. Versioned templates + few-shot examples +
   the JSON-schema instruction block, composable per style (default/cinematic/hormozi). Keeping them
   out of `agents/` lets us A/B and tune prompts without touching orchestration.
@@ -461,7 +465,7 @@ Things worth building in early because retrofitting them is painful:
 | Transcription | **Faster-Whisper** via a **Python sidecar** (`scripts/whisper_worker.py`, JSON I/O) | Best speed/accuracy/word-timestamps locally, free. Sidecar keeps native ML out of the Node process. Alt adapter: `whisper.cpp` bindings for pure-Node installs — both behind one `Transcriber` interface |
 | Motion graphics | **Remotion** (`@remotion/bundler`, `@remotion/renderer`) | React-driven, frame-accurate typography/animation; the right tool for animated captions & graphics |
 | Fonts (in Remotion) | `@remotion/google-fonts` + bundled open fonts | Deterministic, offline, licensable |
-| LLM SDKs | `@anthropic-ai/sdk`, `openai`, `@google/generative-ai`; `ollama` later | Official SDKs, all support JSON/structured output; unified behind our `LLMProvider` |
+| LLM gateway | **OpenRouter** via the `openai` SDK (`baseURL=https://openrouter.ai/api/v1`); `ollama` later | One OpenAI-compatible endpoint fronts Claude/GPT/Gemini/etc. — model is just a string ID. One client, one key, one JSON-mode path; unified behind our `LLMProvider`. Local Ollama added later as a second provider |
 | Loudness / silence / denoise | **FFmpeg filters** (`loudnorm`, `ebur128`, `silencedetect`, `afftdn`/`arnndn`) | EBU R128 done right, local, free — no ML needed for audio cleanup |
 | Text analysis | lexicon + light libs (`sentiment`, `compromise` if needed) | Filler/repetition are heuristic; keep the dependency surface small and offline |
 | Concurrency | `p-queue`, `p-limit` | Bound Remotion/FFmpeg parallelism to core count |

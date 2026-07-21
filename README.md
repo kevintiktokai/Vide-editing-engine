@@ -11,16 +11,50 @@ into engaging short-form content, automatically.
 
 ## Status
 
-🟡 **Design phase — awaiting architecture approval. No implementation code has been written yet.**
+🟢 **Working end-to-end (M0–M4).** `raw.mp4 → final.mp4` runs today: probe → transcribe →
+analyze → **Edit Plan** → compile → render, producing a polished 1080×1920 vertical with silences
+removed, punch-in zooms, burned-in animated captions, and color grading — driven offline by the
+rule-based director (no API key needed) or by an LLM via OpenRouter.
 
-The complete design is in [`docs/`](./docs). Please review, then approve (or request changes) before
-implementation begins.
+| Layer | State |
+|---|---|
+| Ingestion, transcription (Faster-Whisper sidecar + mock), analysis signals | ✅ implemented |
+| Edit Plan schema + validation + semantic lint + compiler (anchor→frame) | ✅ implemented |
+| Directors: rule-based (offline) + LLM (OpenRouter, repair loop, fallback) | ✅ implemented |
+| Renderer: FFmpeg base (cuts, reframe, color, punch-ins, ASS captions, audio) + export presets | ✅ implemented |
+| CLI (`edit`/`plan`/`analyze`/`doctor`/`presets`), batch, caching, config/presets | ✅ implemented |
+| Remotion overlay backend, music/SFX/emoji/callouts/lower-thirds render, OpenCV | 🟡 scaffolded (see roadmap M6–M8) |
+
+The design docs the code was built against:
 
 | Document | What's in it |
 |---|---|
 | [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Full architecture: layers, modules, rendering strategy, bottlenecks, improvements, library picks, extensibility |
 | [`docs/EDIT_PLAN.md`](./docs/EDIT_PLAN.md) | The Edit Plan JSON contract — the spine between the AI and the renderer |
-| [`docs/ROADMAP.md`](./docs/ROADMAP.md) | Milestones (M0–M10+), per-module complexity, risks, and the open questions I need answered |
+| [`docs/ROADMAP.md`](./docs/ROADMAP.md) | Milestones (M0–M10+), per-module complexity, risks |
+
+## Quickstart
+
+```bash
+pnpm install
+pnpm build
+node dist/cli/index.js doctor          # check ffmpeg / python / whisper / GPU / OpenRouter
+
+# offline, no API key, no Python needed (mock transcript):
+node dist/cli/index.js edit input.mp4 --mock --preset creator -o out.mp4
+
+# real transcription (needs `pip install faster-whisper`):
+node dist/cli/index.js edit input.mp4 --preset hormozi
+
+# let an LLM direct the edit (needs OPENROUTER_API_KEY):
+node dist/cli/index.js edit input.mp4 --director llm --model anthropic/claude-sonnet-4
+
+# just see the plan, no render:
+node dist/cli/index.js plan input.mp4 --mock
+```
+
+Every run writes inspectable sidecars (`transcript.json`, `report.json`, `edit-plan.json`,
+`render-graph.json`, `captions.ass`) into the run workspace — pass `--keep-temp` to retain them.
 
 ---
 
@@ -59,14 +93,29 @@ vide doctor                             # detect ffmpeg / python / GPU capabilit
 
 ## Tech stack
 
-TypeScript · Node.js · FFmpeg · Remotion · Faster-Whisper · pluggable LLM providers
-(Claude / OpenAI / Gemini, Ollama later) · optional OpenCV · JSON config · pnpm.
+TypeScript · Node.js · FFmpeg · Remotion · Faster-Whisper · LLMs via **OpenRouter**
+(one gateway for Claude / GPT / Gemini; local Ollama later) · optional OpenCV · JSON config · pnpm.
 
 ---
 
-## Next step
+## Project layout
 
-Review the three design docs above. Once approved — and once the five
-[open questions in the roadmap](./docs/ROADMAP.md#6-decisions-i-need-from-you-before-implementation)
-are answered — implementation starts at **M0** and builds the spine up to a first real `final.mp4`
-at **M4**.
+```
+src/
+  cli/         commander entry + commands           schema/    zod contracts (EditPlan, Analysis, config)
+  pipeline/    orchestrator, compiler, cache, ws    agents/    rule + LLM directors
+  analysis/    probe, transcribe, audio, text       providers/ OpenRouter gateway + mock
+  renderer/    ffmpeg base, compositor, export      prompts/   director prompt + schema instruction
+  captions/    ASS generator + styles               color/     grade presets + filters
+  audio/       normalize/limiter filters            config/    layered loader + preset bundles
+  utils/       ffmpeg exec, intervals, time, ...
+scripts/whisper_worker.py   presets/*.json   assets/{fonts,luts,sfx,emoji,music}
+```
+
+## What's next (roadmap)
+
+M6 wires the Remotion overlay backend for richer animated captions/graphics; M8 adds music
+ducking, SFX, emoji, callouts, lower-thirds, and camera shake rendering; M10+ covers face tracking,
+auto B-roll, AI thumbnails/titles, and batch/cloud scale. All slot into existing seams — see
+[`docs/ROADMAP.md`](./docs/ROADMAP.md). The plan/renderer wall means new intelligence extends the
+schema + a prompt, and new capability adds a feature module — never a rewrite.

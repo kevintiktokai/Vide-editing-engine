@@ -1,0 +1,36 @@
+# deps
+node_modules/
+.pnpm-store/
+
+# build
+dist/
+*.tsbuildinfo
+
+# run artifacts / workspaces
+.vide/
+out/
+*.log
+
+# whisper models / caches
+.cache/
+models/
+
+# env
+.env
+.env.*
+!.env.example
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/
+
+# python sidecar
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# media outputs (fixtures are regenerated via test/fixtures/README.md)
+*.mp4
+final.mp4

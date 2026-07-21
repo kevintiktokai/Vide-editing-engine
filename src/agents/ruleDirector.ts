@@ -1,0 +1,92 @@
+import { stageLogger } from '../utils/logger.js';
+import { complementIntervals, dropShort, type Interval } from '../utils/intervals.js';
+import { EditPlanSchema, type Cut, type EditPlan, type ZoomEffect } from '../schema/editPlan.js';
+import type { Director, DirectorInput } from './types.js';
+
+const log = stageLogger('rule-director');
+
+const KEEP_PADDING_SEC = 0.06; // don't clip word onsets/tails
+const MIN_KEEP_SEC = 0.35; // discard slivers
+const MAX_ZOOMS = 4;
+
+/**
+ * Deterministic editing director. Produces a valid, sensible Edit Plan with zero
+ * network/keys, so the whole pipeline is provable offline and we have a golden
+ * baseline to compare the LLM against (ARCHITECTURE.md §9).
+ */
+export class RuleBasedDirector implements Director {
+  readonly name = 'rule';
+
+  async direct(input: DirectorInput): Promise<EditPlan> {
+    const { transcript, report, config } = input;
+    const wordById = new Map(transcript.words.map((w) => [w.id, w]));
+
+    // 1. Build the removal set: silences + filler words (per config).
+    const removals: Interval[] = [];
+    if (config.removeSilence) {
+      for (const s of report.silences) removals.push({ start: s.start, end: s.end });
+    }
+    if (config.removeFillers) {
+      for (const f of report.fillers) {
+        const w = wordById.get(f.wordId);
+        if (w) removals.push({ start: w.start - 0.02, end: w.end + 0.02 });
+      }
+    }
+
+    // 2. Keep = complement of removals, padded, slivers dropped.
+    let keep = complementIntervals(report.durationSec, removals);
+    keep = keep.map((k) => ({
+      start: Math.max(0, k.start - KEEP_PADDING_SEC),
+      end: Math.min(report.durationSec, k.end + KEEP_PADDING_SEC),
+    }));
+    keep = dropShort(keep, MIN_KEEP_SEC);
+    if (keep.length === 0) keep = [{ start: 0, end: report.durationSec }];
+
+    const cuts: Cut[] = keep.map((k) => ({
+      keep: { from: { t: round(k.start) }, to: { t: round(k.end) } },
+      reason: 'remove-silence',
+    }));
+
+    // 3. Punch-in on the strongest moments (restrained: a few per clip).
+    const strong = report.moments
+      .filter((m) => m.kind === 'strong' || m.kind === 'hook')
+      .sort((a, b) => b.score - a.score)
+      .slice(0, MAX_ZOOMS);
+    const zoomEffects: ZoomEffect[] = strong.map((m) => ({
+      at: { moment: m.id },
+      kind: m.kind === 'hook' ? 'slow-zoom' : 'punch-in',
+      scale: m.kind === 'hook' ? 1.08 : 1.14,
+      durationSec: m.kind === 'hook' ? 2.0 : 1.1,
+      ease: 'easeOut',
+    }));
+
+    // 4. Outro if there's a clear CTA moment.
+    const cta = report.moments.find((m) => m.kind === 'cta');
+
+    const plan: EditPlan = EditPlanSchema.parse({
+      version: '1.0',
+      meta: {
+        director: 'rule',
+        sourceDurationSec: report.durationSec,
+        seed: 1,
+      },
+      cuts,
+      zoomEffects,
+      captions: config.addCaptions
+        ? { enabled: true, style: config.captionStyle }
+        : { enabled: false },
+      colorGrade: { preset: config.colorPreset },
+      outro: cta ? { enabled: true, cta: 'Follow for more' } : { enabled: false },
+      audio: {
+        normalizeLUFS: config.exportTarget === 'shorts' ? -14 : -14,
+        denoise: true,
+      },
+      export: { target: config.exportTarget },
+    });
+
+    log.info({ cuts: cuts.length, zooms: zoomEffects.length }, 'rule-based plan generated');
+    return plan;
+  }
+}
+
+const round = (n: number): number => Math.round(n * 1000) / 1000;

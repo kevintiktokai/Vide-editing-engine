@@ -1,0 +1,41 @@
+import { z } from 'zod';
+import { CaptionStyle, ColorPreset, ExportTarget } from './editPlan.js';
+
+/**
+ * User-facing configuration. Resolved by layering:
+ * built-in defaults -> preset bundle -> project config file -> CLI flags.
+ */
+
+export const WhisperConfigSchema = z.object({
+  model: z.enum(['tiny', 'base', 'small', 'medium', 'large-v3']).default('base'),
+  computeType: z.enum(['int8', 'int8_float16', 'float16', 'float32']).default('int8'),
+  language: z.string().nullable().default(null), // null = autodetect
+});
+
+export const ProviderConfigSchema = z.object({
+  /** Which director drives the edit. `rule` needs no network/key. */
+  director: z.enum(['rule', 'llm']).default('rule'),
+  /** OpenRouter model id, e.g. "anthropic/claude-sonnet-4". */
+  model: z.string().default('anthropic/claude-sonnet-4'),
+  temperature: z.number().min(0).max(2).default(0.4),
+  maxTokens: z.number().int().positive().default(8000),
+});
+
+export const VideConfigSchema = z.object({
+  /** Named bundle applying style+color+export together (e.g. "creator"). */
+  preset: z.string().default('creator'),
+  captionStyle: CaptionStyle.default('clean'),
+  colorPreset: ColorPreset.default('natural'),
+  exportTarget: ExportTarget.default('tiktok'),
+  removeSilence: z.boolean().default(true),
+  removeFillers: z.boolean().default(true),
+  addCaptions: z.boolean().default(true),
+  whisper: WhisperConfigSchema.default({}),
+  provider: ProviderConfigSchema.default({}),
+  /** Where run workspaces are created. */
+  workDir: z.string().default('.vide'),
+  /** Keep intermediate artifacts after a successful render. */
+  keepTemp: z.boolean().default(false),
+});
+export type VideConfig = z.infer<typeof VideConfigSchema>;
+export type VideConfigInput = z.input<typeof VideConfigSchema>;
