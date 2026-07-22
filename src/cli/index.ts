@@ -21,6 +21,7 @@ interface RawOptions {
   removeSilence?: boolean; // --no-remove-silence => false
   removeFillers?: boolean; // --no-remove-fillers => false
   captions?: boolean; // --no-captions => false
+  outro?: boolean; // --no-outro => false
   reframe?: EditCliOptions['reframe'];
   broll?: boolean; // --broll => autoBroll true
   quality?: EditCliOptions['quality'];
@@ -58,6 +59,7 @@ function toCliOptions(raw: RawOptions): EditCliOptions {
     removeSilence: raw.removeSilence,
     removeFillers: raw.removeFillers,
     addCaptions: raw.captions,
+    addOutro: raw.outro,
     reframe: raw.reframe,
     autoBroll: raw.broll,
     quality: raw.quality,
@@ -85,6 +87,7 @@ function withEditOptions(cmd: Command): Command {
     .option('--no-remove-silence', 'keep silences')
     .option('--no-remove-fillers', 'keep filler words')
     .option('--no-captions', 'disable captions')
+    .option('--no-outro', 'no dimmed CTA end screen')
     .option('--reframe <mode>', 'vertical reframing: static | face | auto (face tracking via OpenCV)')
     .option('--broll', 'insert b-roll cutaways at strong moments (from assets/broll)')
     .option('--quality <level>', 'encode quality: fast (preview) | balanced | high (premium)')

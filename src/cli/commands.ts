@@ -151,6 +151,7 @@ function overridesFrom(opts: EditCliOptions): ConfigOverrides {
     removeSilence: opts.removeSilence,
     removeFillers: opts.removeFillers,
     addCaptions: opts.addCaptions,
+    addOutro: opts.addOutro,
     reframe: opts.reframe,
     autoBroll: opts.autoBroll,
     quality: opts.quality,

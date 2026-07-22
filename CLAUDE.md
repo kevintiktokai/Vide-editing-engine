@@ -12,6 +12,9 @@
   mishear it ("leasing AI", "layer saying AI") — renders for the owner should pass
   transcript corrections, e.g.
   `--fix "leasing=Layersync" --fix "layer saying=Layersync"`.
+- **No dimmed CTA end screen** on the owner's videos — the video should end on the
+  speaker, not a gray overlay with text. Pass `--no-outro` (config `addOutro: false`);
+  the orchestrator strips any outro the director adds.
 
 ## Architecture invariant
 

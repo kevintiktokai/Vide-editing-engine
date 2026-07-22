@@ -30,6 +30,8 @@ export const VideConfigSchema = z.object({
   removeSilence: z.boolean().default(true),
   removeFillers: z.boolean().default(true),
   addCaptions: z.boolean().default(true),
+  /** Allow the dimmed CTA end screen. When false the outro is stripped from any plan. */
+  addOutro: z.boolean().default(true),
   /** Vertical reframing: 'static' centre-crop, 'face' always-track, 'auto' track when a face is found. */
   reframe: z.enum(['static', 'face', 'auto']).default('static'),
   /** Insert b-roll cutaways at strong moments (from the local assets/broll library). */

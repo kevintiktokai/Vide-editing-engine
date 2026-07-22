@@ -19,6 +19,7 @@ export interface ConfigOverrides {
   removeSilence?: boolean;
   removeFillers?: boolean;
   addCaptions?: boolean;
+  addOutro?: boolean;
   reframe?: VideConfig['reframe'];
   autoBroll?: boolean;
   quality?: VideConfig['quality'];
@@ -58,6 +59,7 @@ export function loadConfig(overrides: ConfigOverrides = {}, configPath?: string)
     ...(overrides.removeSilence !== undefined ? { removeSilence: overrides.removeSilence } : {}),
     ...(overrides.removeFillers !== undefined ? { removeFillers: overrides.removeFillers } : {}),
     ...(overrides.addCaptions !== undefined ? { addCaptions: overrides.addCaptions } : {}),
+    ...(overrides.addOutro !== undefined ? { addOutro: overrides.addOutro } : {}),
     ...(overrides.reframe ? { reframe: overrides.reframe } : {}),
     ...(overrides.autoBroll !== undefined ? { autoBroll: overrides.autoBroll } : {}),
     ...(overrides.quality ? { quality: overrides.quality } : {}),
