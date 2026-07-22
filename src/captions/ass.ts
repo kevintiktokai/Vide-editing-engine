@@ -28,7 +28,7 @@ export function buildAssDocument(captions: ResolvedCaptions, exportSettings: Exp
     'ScriptType: v4.00+',
     `PlayResX: ${exportSettings.width}`,
     `PlayResY: ${exportSettings.height}`,
-    'WrapStyle: 2',
+    'WrapStyle: 0', // smart wrapping: big caption cards break into lines instead of clipping
     'ScaledBorderAndShadow: yes',
     '',
     '[V4+ Styles]',

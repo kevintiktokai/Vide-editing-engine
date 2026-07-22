@@ -64,11 +64,13 @@ export const COLOR_PRESETS: Record<Exclude<ColorPresetT, 'none'>, GradeParams> =
     temperatureK: 6900,
   },
   'high-contrast': {
-    contrast: 1.28,
-    saturation: 1.08,
-    gamma: 0.92,
+    // Tuned against bright/backlit footage: heavy vibrance+saturation here pushed
+    // saturated regions (golden-hour foliage, skies) into gamut clipping.
+    contrast: 1.22,
+    saturation: 1.04,
+    gamma: 0.94,
     brightness: 0.0,
-    vibrance: 0.3,
+    vibrance: 0.15,
     shadows: { r: -0.02, g: 0.0, b: 0.02 },
     mids: { r: 0, g: 0, b: 0 },
     highlights: { r: 0.02, g: 0.0, b: -0.02 },
