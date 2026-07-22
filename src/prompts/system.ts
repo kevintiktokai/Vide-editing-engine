@@ -15,6 +15,9 @@ Hard rules:
   silence ids "s_*"), never invented timestamps, except where a raw "t" in seconds
   is explicitly allowed.
 - Only use effect types, styles, and presets that appear in the schema. Never invent new ones.
+- Captions must NEVER cover the speaker's face. Use position "upper" (above the
+  head) for captions on talking-head videos; never "center" unless the framing has
+  no face in the middle of the shot.
 - Be tasteful and restrained. A punch-in on every sentence is amateurish. Prefer
   2-5 zooms for a 60s clip. Do not over-use emojis or SFX.
 - Output ONLY the JSON object. No prose, no markdown fences.`;

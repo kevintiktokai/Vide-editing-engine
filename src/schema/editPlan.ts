@@ -65,7 +65,8 @@ export const CaptionsSchema = z.object({
   enabled: z.boolean().default(true),
   style: CaptionStyle.default('clean'),
   font: z.string().default('Montserrat'),
-  position: Position.default('center'),
+  // House rule: captions sit ABOVE the speaker's head, never over the face.
+  position: Position.default('upper'),
   fontSizePx: z.number().int().positive().default(90),
   color: z.string().default('#FFFFFF'),
   activeWordHighlight: z

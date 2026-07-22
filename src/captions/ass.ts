@@ -91,25 +91,27 @@ const pad2 = (n: number): string => String(n).padStart(2, '0');
 
 function alignmentFor(position: ResolvedCaptions['position']): number {
   switch (position) {
-    case 'upper':
-      return 8; // top-center
     case 'lower-third':
       return 2; // bottom-center
     case 'center':
+      return 5; // middle-center (explicit opt-in only — covers the face on talking heads)
+    case 'upper':
     case 'auto':
     default:
-      return 5; // middle-center
+      return 8; // top-center: clear of the speaker's face (house rule)
   }
 }
 
 function marginVFor(position: ResolvedCaptions['position'], height: number): number {
   switch (position) {
-    case 'upper':
-      return Math.round(height * 0.12);
     case 'lower-third':
       return Math.round(height * 0.22);
-    default:
+    case 'center':
       return 0;
+    case 'upper':
+    case 'auto':
+    default:
+      return Math.round(height * 0.07); // high enough that two wrapped lines clear the head
   }
 }
 

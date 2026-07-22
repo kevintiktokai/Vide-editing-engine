@@ -36,9 +36,11 @@ export class FasterWhisperTranscriber implements Transcriber {
 
   async isAvailable(): Promise<boolean> {
     try {
+      // Generous timeout: a cold import under system load can exceed 10s, and a
+      // false negative here silently degrades a real edit (see selectTranscriber).
       const res = await execa(this.python, ['-c', 'import faster_whisper'], {
         reject: false,
-        timeout: 10_000,
+        timeout: 30_000,
       });
       return res.exitCode === 0;
     } catch {

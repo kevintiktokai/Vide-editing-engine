@@ -24,6 +24,7 @@ interface RawOptions {
   reframe?: EditCliOptions['reframe'];
   broll?: boolean; // --broll => autoBroll true
   quality?: EditCliOptions['quality'];
+  fix?: string[]; // repeated --fix "wrong=right"
   remotion?: boolean; // --remotion => overlayEngine 'remotion'
   keepTemp?: boolean; // --keep-temp => true
   whisperModel?: EditCliOptions['whisperModel'];
@@ -32,6 +33,18 @@ interface RawOptions {
   mock?: boolean;
   verbose?: boolean;
   config?: string;
+}
+
+/** Parse repeated `--fix "wrong=right"` flags into a corrections record. */
+function parseFixes(fixes: string[] | undefined): Record<string, string> | undefined {
+  if (!fixes?.length) return undefined;
+  const out: Record<string, string> = {};
+  for (const f of fixes) {
+    const eq = f.indexOf('=');
+    if (eq <= 0) continue;
+    out[f.slice(0, eq).trim()] = f.slice(eq + 1).trim();
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 function toCliOptions(raw: RawOptions): EditCliOptions {
@@ -48,6 +61,7 @@ function toCliOptions(raw: RawOptions): EditCliOptions {
     reframe: raw.reframe,
     autoBroll: raw.broll,
     quality: raw.quality,
+    corrections: parseFixes(raw.fix),
     overlayEngine: raw.remotion ? 'remotion' : undefined,
     keepTemp: raw.keepTemp,
     whisperModel: raw.whisperModel,
@@ -74,6 +88,12 @@ function withEditOptions(cmd: Command): Command {
     .option('--reframe <mode>', 'vertical reframing: static | face | auto (face tracking via OpenCV)')
     .option('--broll', 'insert b-roll cutaways at strong moments (from assets/broll)')
     .option('--quality <level>', 'encode quality: fast (preview) | balanced | high (premium)')
+    .option(
+      '--fix <wrong=right>',
+      'correct a transcript phrase (repeatable), e.g. --fix "leasing AI=Layersync AI"',
+      (v: string, acc: string[]) => [...acc, v],
+      [] as string[],
+    )
     .option('--whisper-model <size>', 'tiny | base | small | medium | large-v3')
     .option('--remotion', 'render animated captions/graphics via the Remotion overlay backend')
     .option('--mock', 'use the mock transcriber (no Python/Whisper needed)')

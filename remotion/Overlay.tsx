@@ -35,12 +35,15 @@ const now = (frame: number, fps: number): number => frame / fps;
 
 function positionStyle(position: string): React.CSSProperties {
   switch (position) {
-    case 'upper':
-      return { justifyContent: 'flex-start', paddingTop: '12%' };
     case 'lower-third':
       return { justifyContent: 'flex-end', paddingBottom: '22%' };
+    case 'center':
+      return { justifyContent: 'center' }; // explicit opt-in only — covers the face on talking heads
+    case 'upper':
+    case 'auto':
     default:
-      return { justifyContent: 'center' };
+      // House rule: captions sit above the speaker's head, never over the face.
+      return { justifyContent: 'flex-start', paddingTop: '7%' };
   }
 }
 

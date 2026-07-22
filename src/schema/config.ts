@@ -38,6 +38,8 @@ export const VideConfigSchema = z.object({
   generateMetadata: z.boolean().default(true),
   /** Encode quality/speed: 'high' (premium, slow), 'balanced', or 'fast' (previews). */
   quality: z.enum(['fast', 'balanced', 'high']).default('high'),
+  /** Transcript phrase corrections (ASR mishears): { "wrong phrase": "right phrase" }. */
+  corrections: z.record(z.string()).default({}),
   /** How overlay graphics render: 'ffmpeg' (ASS + filters) or 'remotion' (animated). */
   overlayEngine: z.enum(['ffmpeg', 'remotion']).default('ffmpeg'),
   whisper: WhisperConfigSchema.default({}),

@@ -11,6 +11,7 @@ import type { AnalysisReport } from '../schema/analysis.js';
 import { probeMedia } from '../analysis/probe.js';
 import { extractAudio } from '../analysis/audioExtract.js';
 import { selectTranscriber, type TranscriberKind } from '../analysis/transcribe/index.js';
+import { applyCorrections } from '../analysis/corrections.js';
 import { analyze } from '../analysis/report.js';
 import { createDirector, createMetadataAgent, RuleBasedDirector } from '../agents/index.js';
 import type { VideoMetadata } from '../schema/metadata.js';
@@ -74,9 +75,11 @@ export async function edit(inputPath: string, options: EditOptions): Promise<Edi
   const inputHash = await hashFile(abs);
   const transcriber = await selectTranscriber(options.transcriber ?? 'auto');
   const transcriptKey = `transcript-${inputHash}-${hashJson({ e: transcriber.name, w: config.whisper })}`;
-  const transcript = await cache.getOrCompute(transcriptKey, () =>
+  let transcript = await cache.getOrCompute(transcriptKey, () =>
     transcriber.transcribe(audio.asrWav, { config: config.whisper, signal: options.signal }),
   );
+  // User phrase corrections (product names, ASR mishears) before anything reads the text.
+  transcript = applyCorrections(transcript, config.corrections);
   sidecars.transcript = await ws.writeJson('transcript.json', transcript);
   log.info({ words: transcript.words.length, engine: transcript.engine }, 'transcribed');
 
