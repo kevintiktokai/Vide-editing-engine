@@ -104,7 +104,7 @@ export function buildFilterGraph(
   stmts.push(`[${cur}]${reframeFilters.join(',')},fps=${fmt(fps)}[reframed]`);
   cur = 'reframed';
 
-  const colorStage = buildColorStage(graph.color, cur, 'graded');
+  const colorStage = buildColorStage(graph.color, cur, 'graded', graph.colorShots);
   if (colorStage) {
     stmts.push(colorStage);
     cur = 'graded';

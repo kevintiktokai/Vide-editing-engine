@@ -40,6 +40,13 @@ export const VideConfigSchema = z.object({
   generateMetadata: z.boolean().default(true),
   /** Encode quality/speed: 'high' (premium, slow), 'balanced', or 'fast' (previews). */
   quality: z.enum(['fast', 'balanced', 'high']).default('high'),
+  /**
+   * Restrict the edit to a source range, in seconds. Applied to whatever the director
+   * plans, so slates and post-roll chatter never reach the cut regardless of director.
+   */
+  trim: z
+    .object({ startSec: z.number().nonnegative().default(0), endSec: z.number().positive().nullable().default(null) })
+    .default({ startSec: 0, endSec: null }),
   /** Transcript phrase corrections (ASR mishears): { "wrong phrase": "right phrase" }. */
   corrections: z.record(z.string()).default({}),
   /** How overlay graphics render: 'ffmpeg' (ASS + filters) or 'remotion' (animated). */

@@ -153,3 +153,66 @@ describe('filtergraph', () => {
     expect(fg.filterComplex).toContain('3 steps');
   });
 });
+
+describe('shot-scoped color grading', () => {
+  const shot = (start: number, end: number, o: Record<string, unknown> = {}) => ({
+    start,
+    end,
+    grade: grade({ preset: 'natural', intensity: 0.3, ...o }),
+  });
+
+  it('gates each shot look to its window and suppresses the base grade there', () => {
+    const stage = buildColorStage(grade({ preset: 'warm-cinematic' }), 'in', 'out', [
+      shot(10, 20),
+    ])!;
+    // base grade runs everywhere EXCEPT the shot window
+    expect(stage).toContain("enable='not(between(t,10,20))'");
+    // the shot's own look runs only inside it
+    expect(stage).toContain("enable='between(t,10,20)'");
+    expect(stage).toMatch(/^\[in\].*\[out\]$/);
+    // one pass: no split/overlay branch
+    expect(stage).not.toContain('split');
+    expect(stage).not.toContain('overlay');
+  });
+
+  it('excludes every shot window from the base grade', () => {
+    const stage = buildColorStage(grade({ preset: 'creator' }), 'in', 'out', [
+      shot(1, 2),
+      shot(5, 6),
+    ])!;
+    expect(stage).toContain("enable='not(between(t,1,2)+between(t,5,6))'");
+  });
+
+  it('keeps a neutral shot free of colour casts while the base grade is toned', () => {
+    const stage = buildColorStage(grade({ preset: 'warm-cinematic' }), 'in', 'out', [
+      shot(0, 5, { preset: 'natural' }),
+    ])!;
+    const gated = splitFilters(stage).filter((f) => f.includes("enable='between(t,0,5)'"));
+    // 'natural' has no split-tone and no temperature bias: the shot must not tint.
+    expect(gated.some((f) => f.startsWith('colorbalance='))).toBe(false);
+    expect(gated.some((f) => f.startsWith('colortemperature='))).toBe(false);
+    expect(gated.some((f) => f.startsWith('eq='))).toBe(true);
+  });
+
+  it('still emits a stage when the base is none but a shot grades', () => {
+    const stage = buildColorStage(grade({ preset: 'none' }), 'in', 'out', [shot(2, 4)]);
+    expect(stage).toContain('format=yuv444p10le');
+    expect(stage).toContain("enable='between(t,2,4)'");
+  });
+});
+
+/** Split a filter chain on top-level commas (an enable= expression has its own). */
+function splitFilters(chain: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quoted = false;
+  for (const ch of chain.replace(/^\[[^\]]+\]/, '').replace(/\[[^\]]+\]$/, '')) {
+    if (ch === "'") quoted = !quoted;
+    if (ch === ',' && !quoted) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}

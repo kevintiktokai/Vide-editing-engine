@@ -23,7 +23,10 @@ export const EDIT_PLAN_INSTRUCTION = `Return a JSON object with this shape (all 
   "emojiOverlays": [ { "at": <ANCHOR>, "emoji": "🔥", "durationSec": <num> } ],
   "soundEffects": [ { "at": <ANCHOR>, "sfx": "whoosh|pop|ding|swoosh|riser|impact", "gainDb": <num> } ],
   "music": { "track": "<name>|null", "gainDb": <num>, "duck": { "enabled": <bool> } },
-  "colorGrade": { "preset": "warm-cinematic|modern-tech|high-contrast|soft|natural|creator|none", "intensity": 0-1 },
+  "colorGrade": {
+    "preset": "warm-cinematic|modern-tech|high-contrast|soft|natural|creator|none", "intensity": 0-1,
+    "shots": [ { "from": <ANCHOR>, "to": <ANCHOR>, "preset": "<as above>", "intensity": 0-1, "note": "<why>" } ]
+  },
   "progressBar": { "enabled": <bool>, "position": "top|bottom" },
   "lowerThirds": [ { "at": <ANCHOR>, "title": "<name>", "subtitle": "<role>", "durationSec": <num> } ],
   "outro": { "enabled": <bool>, "durationSec": <num>, "cta": "<text>" }
@@ -33,7 +36,12 @@ An ANCHOR is one of:
   { "word": "w_12" }   -> a transcript word's timing
   { "moment": "m_3" }  -> a detected moment
   { "silence": "s_5" } -> a detected silence region
+  { "shot": "sh_2" }   -> a detected shot (camera footage or a screen recording)
   { "t": 12.4 }        -> raw seconds (use sparingly)
+
+colorGrade.shots scope a look to one span; inside it the base grade does not apply.
+Use it when the clip mixes footage kinds: a creative grade flatters skin but tints a
+screen recording's neutral UI, so give "screen" shots a near-neutral look instead.
 
 CUTS define the segments to KEEP (everything outside them is dropped). If you want
 the whole clip minus silences/fillers, emit keep-ranges around the good words.`;

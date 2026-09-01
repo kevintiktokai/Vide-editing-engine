@@ -51,6 +51,16 @@ export function buildDirectorContext(
     lines.push('');
   }
 
+  if (report.shots.length > 1) {
+    lines.push(`## Shots (footage kind)`);
+    lines.push(
+      report.shots
+        .map((sh) => `${sh.id}=${sh.kind} ${sh.start.toFixed(1)}-${sh.end.toFixed(1)}s`)
+        .join('  '),
+    );
+    lines.push('');
+  }
+
   if (report.fillers.length) {
     lines.push(`## Fillers (wordId:text)`);
     lines.push(report.fillers.map((f) => `${f.wordId}:${f.text}`).join('  '));

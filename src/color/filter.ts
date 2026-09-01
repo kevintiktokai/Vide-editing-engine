@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { stageLogger } from '../utils/logger.js';
 import type { ColorGrade } from '../schema/editPlan.js';
+import type { OutputColorShot } from '../pipeline/renderGraph.js';
 import { COLOR_PRESETS, scaleGrade, type GradeParams } from './presets.js';
 
 const log = stageLogger('color');
@@ -16,7 +17,12 @@ const WORKING_SPACE = 'format=yuv444p10le';
  * grade and honours `intensity` via a blend. Downstream stays high-bit until the
  * encoder dithers to clean 8-bit.
  */
-export function buildColorStage(grade: ColorGrade, inLabel: string, outLabel: string): string | null {
+export function buildColorStage(
+  grade: ColorGrade,
+  inLabel: string,
+  outLabel: string,
+  shots: OutputColorShot[] = [],
+): string | null {
   const correction = correctionFilters(grade);
 
   // --- LUT path (overrides the creative preset) ---
@@ -27,6 +33,9 @@ export function buildColorStage(grade: ColorGrade, inLabel: string, outLabel: st
     }
     const lut = `lut3d=file='${escapePath(grade.lut)}':interp=tetrahedral`;
     const pre = [WORKING_SPACE, ...correction];
+    if (shots.length) {
+      log.warn({ shots: shots.length }, 'per-shot grades are ignored while a LUT drives the look');
+    }
     if (grade.intensity >= 0.999) {
       return wrap(inLabel, outLabel, [...pre, lut]);
     }
@@ -39,17 +48,38 @@ export function buildColorStage(grade: ColorGrade, inLabel: string, outLabel: st
   }
 
   // --- creative preset path ---
-  if (grade.preset === 'none') {
-    return correction.length ? wrap(inLabel, outLabel, [WORKING_SPACE, ...correction]) : null;
-  }
+  // Every colour filter we use supports FFmpeg timeline editing, so shot scoping is
+  // an `enable=` gate on each filter rather than a split/overlay branch: one pass,
+  // no extra decode, and the shots stay independent of each other.
+  // FFmpeg's expression evaluator has no `!` operator — negation is the not() function,
+  // and `+` acts as the logical OR across the shot windows (each between() is 0 or 1).
+  const baseGate = shots.length ? `not(${shots.map(shotBetween).join('+')})` : null;
+  const base = gateAll([...correction, ...creativeFor(grade)], baseGate);
 
-  const p = scaleGrade(COLOR_PRESETS[grade.preset], grade.intensity);
-  const creative = creativeFilters(p);
-  return wrap(inLabel, outLabel, [WORKING_SPACE, ...correction, ...creative]);
+  const shotFilters = shots.flatMap((s) =>
+    gateAll([...correctionFilters(s.grade), ...creativeFor(s.grade)], shotBetween(s)),
+  );
+
+  if (base.length === 0 && shotFilters.length === 0) return null;
+  return wrap(inLabel, outLabel, [WORKING_SPACE, ...base, ...shotFilters]);
 }
 
+/** The creative half of a grade, or nothing when the preset is 'none'. */
+function creativeFor(grade: Pick<ColorGrade, 'preset' | 'intensity'>): string[] {
+  if (grade.preset === 'none') return [];
+  return creativeFilters(scaleGrade(COLOR_PRESETS[grade.preset], grade.intensity));
+}
+
+/** Attach a timeline `enable=` expression to each filter (no-op when ungated). */
+function gateAll(filters: string[], gate: string | null): string[] {
+  if (!gate) return filters;
+  return filters.map((f) => `${f}:enable='${gate}'`);
+}
+
+const shotBetween = (s: OutputColorShot): string => `between(t,${fmt(s.start)},${fmt(s.end)})`;
+
 /** Technical correction (neutralise): exposure, white balance, tint. */
-function correctionFilters(grade: ColorGrade): string[] {
+function correctionFilters(grade: Pick<ColorGrade, 'correction'>): string[] {
   const c = grade.correction;
   const out: string[] = [];
   if (!c) return out;

@@ -24,6 +24,7 @@ rule-based director (no API key needed) or by an LLM via OpenRouter.
 | Renderer: FFmpeg base (cuts, reframe, color, punch-ins, ASS captions, audio) + export presets | ✅ implemented |
 | Effects (M8): background music + sidechain **ducking**, SFX, emoji overlays, callouts, lower-thirds, progress bar, camera shake, outro/CTA | ✅ implemented |
 | **Premium color**: correction (exposure/WB/tint) → creative grade in a 10-bit working space (no banding), three-way split-toning + skin-safe vibrance, `.cube` LUTs (tetrahedral + intensity blend), Rec.709-tagged output, quality-tiered encode | ✅ implemented |
+| **Shot-scoped grading**: analysis splits the source into `camera` / `screen` shots; the creative look is scoped to real footage so screen recordings keep neutral UI whites (one pass, via FFmpeg `enable=` gates) | ✅ implemented |
 | Remotion overlay backend (M6): animated **word-pop** captions + graphics, transparent ProRes 4444 overlay composited over the FFmpeg base (`--remotion`) | ✅ implemented |
 | Face tracking / **auto-reframe** (M10): OpenCV sidecar detects faces; the vertical crop follows the subject (`--reframe face\|auto`) | ✅ implemented |
 | **Auto B-roll** (M10): full-frame cutaways at strong moments, resolved from a local library (`--broll`) | ✅ implemented |
@@ -66,7 +67,15 @@ node dist/cli/index.js edit input.mp4 --reframe auto --broll
 
 # just the title / hashtags / description:
 node dist/cli/index.js metadata input.mp4
+
+# drop a slate or post-roll chatter without touching the director:
+node dist/cli/index.js edit input.mp4 --trim "0-70.6"
 ```
+
+**Mixed footage.** When a clip cuts between a talking head and a screen recording, a
+creative grade is scoped automatically: analysis classifies each span as `camera` or
+`screen`, and the director gives screen shots a near-neutral look so a warm split-tone
+never tints the UI. Inspect it under `colorGrade.shots` in `edit-plan.json`.
 
 Auto-reframe needs `pip install 'opencv-python-headless<5'` (a frontal-face cascade is
 bundled in `assets/models`). Auto b-roll draws from your own clips in `assets/broll`

@@ -46,3 +46,36 @@ describe('extractJson', () => {
     expect(extractJson('no json here')).toBeUndefined();
   });
 });
+
+describe('shot-scoped grading from the rule director', () => {
+  const shots = [
+    { id: 'sh_0', start: 0, end: 10, kind: 'camera' as const, confidence: 0.9 },
+    { id: 'sh_1', start: 10, end: 20, kind: 'screen' as const, confidence: 0.8 },
+  ];
+
+  it('scopes a neutral look to screen recordings and leaves camera on the base grade', async () => {
+    const transcript = await fixtureTranscript();
+    const report = { ...fixtureReport(transcript), shots };
+    const plan = await new RuleBasedDirector().direct({
+      transcript,
+      report,
+      config: parseConfig({ colorPreset: 'warm-cinematic' }),
+    });
+    expect(plan.colorGrade.preset).toBe('warm-cinematic');
+    expect(plan.colorGrade.shots).toHaveLength(1);
+    expect(plan.colorGrade.shots[0]!.from).toEqual({ shot: 'sh_1' });
+    expect(plan.colorGrade.shots[0]!.preset).toBe('natural');
+    expect(plan.colorGrade.shots[0]!.intensity).toBeLessThan(0.5);
+  });
+
+  it('adds no shot overrides when the clip is all one footage kind', async () => {
+    const transcript = await fixtureTranscript();
+    const allCamera = [{ id: 'sh_0', start: 0, end: 20, kind: 'camera' as const, confidence: 0.9 }];
+    const plan = await new RuleBasedDirector().direct({
+      transcript,
+      report: { ...fixtureReport(transcript), shots: allCamera },
+      config: parseConfig({}),
+    });
+    expect(plan.colorGrade.shots).toHaveLength(0);
+  });
+});

@@ -12,6 +12,7 @@ import type {
   OutputCallout,
   OutputCaptionCard,
   OutputCaptionWord,
+  OutputColorShot,
   OutputEmoji,
   OutputLowerThird,
   OutputSfx,
@@ -46,6 +47,7 @@ export function compile(input: CompileInput): RenderGraph {
   const momentById = new Map(report.moments.map((m) => [m.id, m]));
   const silenceById = new Map(report.silences.map((s) => [s.id, s]));
   const sceneById = new Map(report.scenes.map((s) => [s.id, s]));
+  const shotById = new Map(report.shots.map((s) => [s.id, s]));
   const duration = probe.durationSec || report.durationSec;
 
   const resolveAnchor = (anchor: Anchor, edge: Edge): number => {
@@ -64,6 +66,11 @@ export function compile(input: CompileInput): RenderGraph {
       const s = silenceById.get(anchor.silence);
       if (!s) throw unresolved('silence', anchor.silence);
       return clamp(edge === 'end' ? s.end : s.start, 0, duration);
+    }
+    if ('shot' in anchor) {
+      const sh = shotById.get(anchor.shot);
+      if (!sh) throw unresolved('shot', anchor.shot);
+      return clamp(edge === 'end' ? sh.end : sh.start, 0, duration);
     }
     const sc = sceneById.get(anchor.scene);
     if (!sc) throw unresolved('scene', anchor.scene);
@@ -175,6 +182,30 @@ export function compile(input: CompileInput): RenderGraph {
     return { start, end, query: b.query, asset: b.asset };
   });
 
+  // 5b. Colour shots: map each graded span onto the output timeline. A span that
+  // straddles a cut is emitted per surviving slice, so the look never bleeds into
+  // neighbouring footage once the removed material closes up.
+  const colorShots: OutputColorShot[] = [];
+  for (const cs of plan.colorGrade.shots) {
+    const from = resolveAnchor(cs.from, 'start');
+    const to = resolveAnchor(cs.to, 'end');
+    if (to <= from) {
+      warnings.push(`colour shot ${from.toFixed(2)}-${to.toFixed(2)}s is empty; dropped`);
+      continue;
+    }
+    const grade = { preset: cs.preset, lut: null, intensity: cs.intensity, correction: cs.correction, shots: [] };
+    for (const seg of segments) {
+      const s0 = Math.max(from, seg.sourceStart);
+      const s1 = Math.min(to, seg.sourceEnd);
+      if (s1 - s0 <= 1e-3) continue;
+      colorShots.push({
+        start: round3(seg.outputStart + (s0 - seg.sourceStart)),
+        end: round3(seg.outputStart + (s1 - seg.sourceStart)),
+        grade,
+      });
+    }
+  }
+
   // 6. Captions: remap words onto the output timeline, then chunk into cards.
   const captions = plan.captions.enabled
     ? buildCaptions(plan, transcript.words, segments, outputDurationSec, warnings)
@@ -198,6 +229,7 @@ export function compile(input: CompileInput): RenderGraph {
     outputDurationSec,
     reframe,
     color: plan.colorGrade,
+    colorShots,
     audio: plan.audio,
     music: plan.music,
     zooms,
@@ -366,3 +398,5 @@ function unresolved(kind: string, id: string): VideError {
     hint: `The plan referenced ${kind} "${id}" which is not in the analysis output.`,
   });
 }
+
+const round3 = (n: number): number => Math.round(n * 1000) / 1000;

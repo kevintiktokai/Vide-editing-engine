@@ -1,6 +1,7 @@
 import { stageLogger } from '../utils/logger.js';
 import { complementIntervals, dropShort, type Interval } from '../utils/intervals.js';
-import { EditPlanSchema, type Cut, type EditPlan, type ZoomEffect } from '../schema/editPlan.js';
+import { EditPlanSchema, type ColorShot, type Cut, type EditPlan, type ZoomEffect } from '../schema/editPlan.js';
+import type { Shot } from '../schema/analysis.js';
 import type { Transcript } from '../schema/transcript.js';
 import type { Director, DirectorInput } from './types.js';
 
@@ -61,6 +62,11 @@ export class RuleBasedDirector implements Director {
       ease: 'easeOut',
     }));
 
+    // 3b. Scope the creative look to real footage. A split-toned, vibrance-pushed
+    // grade flatters skin but tints a screen recording's neutral UI, so screen shots
+    // get a near-neutral lift instead and keep their whites white.
+    const colorShots = screenShotGrades(report.shots);
+
     // 4. Outro if there's a clear CTA moment.
     const cta = report.moments.find((m) => m.kind === 'cta');
 
@@ -95,7 +101,7 @@ export class RuleBasedDirector implements Director {
       captions: config.addCaptions
         ? { enabled: true, style: config.captionStyle }
         : { enabled: false },
-      colorGrade: { preset: config.colorPreset },
+      colorGrade: { preset: config.colorPreset, shots: colorShots },
       outro: cta ? { enabled: true, cta: 'Follow for more' } : { enabled: false },
       audio: {
         normalizeLUFS: config.exportTarget === 'shorts' ? -14 : -14,
@@ -104,7 +110,10 @@ export class RuleBasedDirector implements Director {
       export: { target: config.exportTarget },
     });
 
-    log.info({ cuts: cuts.length, zooms: zoomEffects.length }, 'rule-based plan generated');
+    log.info(
+      { cuts: cuts.length, zooms: zoomEffects.length, colorShots: colorShots.length },
+      'rule-based plan generated',
+    );
     return plan;
   }
 }
@@ -129,4 +138,24 @@ function keywordFor(wordId: string | undefined, transcript: Transcript): string 
     .filter((w) => w.length > 3 && !STOPWORDS.has(w));
   if (words.length === 0) return '';
   return words.sort((a, b) => b.length - a.length)[0] ?? '';
+}
+
+/**
+ * Build the per-shot grade overrides: one neutral-lift window per detected screen
+ * recording. Returns [] unless the clip actually mixes footage kinds — with nothing
+ * to protect, the base grade should own the whole timeline.
+ */
+function screenShotGrades(shots: Shot[]): ColorShot[] {
+  const screens = shots.filter((s) => s.kind === 'screen');
+  if (screens.length === 0 || screens.length === shots.length) return [];
+  return screens.map((s) => ({
+    from: { shot: s.id },
+    to: { shot: s.id },
+    // 'natural' has no split-toning and no temperature bias, so at low intensity it
+    // adds a little contrast and leaves UI whites exactly where they were.
+    preset: 'natural' as const,
+    intensity: 0.3,
+    correction: { exposure: 0, temperatureK: 6500, tint: 0 },
+    note: 'screen recording — keep UI colour neutral',
+  }));
 }

@@ -112,6 +112,14 @@ export interface OutputBRoll {
   asset: string | null;
 }
 
+/** A grade scoped to a window on the OUTPUT timeline. */
+export interface OutputColorShot {
+  start: number;
+  end: number;
+  /** The full look for this window; it replaces the base grade, it does not stack. */
+  grade: ColorGrade;
+}
+
 export interface RenderGraph {
   source: string;
   probe: MediaProbe;
@@ -122,6 +130,8 @@ export interface RenderGraph {
   outputDurationSec: number;
   reframe: ResolvedReframe;
   color: ColorGrade;
+  /** Per-shot grade overrides, resolved onto the output timeline. */
+  colorShots: OutputColorShot[];
   audio: AudioTreatment;
   music: Music;
   zooms: OutputZoom[];

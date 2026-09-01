@@ -23,6 +23,7 @@ export interface ConfigOverrides {
   reframe?: VideConfig['reframe'];
   autoBroll?: boolean;
   quality?: VideConfig['quality'];
+  trim?: VideConfig['trim'];
   corrections?: Record<string, string>;
   overlayEngine?: VideConfig['overlayEngine'];
   keepTemp?: boolean;
@@ -63,6 +64,7 @@ export function loadConfig(overrides: ConfigOverrides = {}, configPath?: string)
     ...(overrides.reframe ? { reframe: overrides.reframe } : {}),
     ...(overrides.autoBroll !== undefined ? { autoBroll: overrides.autoBroll } : {}),
     ...(overrides.quality ? { quality: overrides.quality } : {}),
+    ...(overrides.trim ? { trim: overrides.trim } : {}),
     // Corrections merge file-config entries with CLI --fix entries (CLI wins per phrase).
     corrections: { ...(fileConfig.corrections ?? {}), ...(overrides.corrections ?? {}) },
     ...(overrides.overlayEngine ? { overlayEngine: overrides.overlayEngine } : {}),

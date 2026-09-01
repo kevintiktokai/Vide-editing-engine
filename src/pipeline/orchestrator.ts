@@ -5,7 +5,7 @@ import { humanDuration } from '../utils/time.js';
 import { hashFile, hashJson } from '../utils/hash.js';
 import { VideError } from '../utils/errors.js';
 import type { VideConfig } from '../schema/config.js';
-import type { EditPlan } from '../schema/editPlan.js';
+import type { Cut, EditPlan } from '../schema/editPlan.js';
 import type { Transcript } from '../schema/transcript.js';
 import type { AnalysisReport } from '../schema/analysis.js';
 import { probeMedia } from '../analysis/probe.js';
@@ -88,6 +88,7 @@ export async function edit(inputPath: string, options: EditOptions): Promise<Edi
     transcript,
     asrWavPath: audio.asrWav,
     videoPath: abs,
+    videoSize: { width: probe.width, height: probe.height },
     detectFaces: config.reframe !== 'static',
     signal: options.signal,
   });
@@ -99,6 +100,7 @@ export async function edit(inputPath: string, options: EditOptions): Promise<Edi
   // enforce config-level feature switches over whatever the director chose.
   plan = EditPlanSchema.parse({
     ...plan,
+    cuts: applyTrim(plan.cuts, config.trim, probe.durationSec),
     outro: config.addOutro ? plan.outro : { ...plan.outro, enabled: false },
     export: { ...normalizeExport(plan.export), quality: config.quality },
   });
@@ -160,4 +162,26 @@ async function directWithFallback(
     }
     throw err;
   }
+}
+
+/**
+ * Clamp the plan's keep-ranges to the configured source window. Anchored cuts are
+ * resolved by the compiler, so only raw-time keeps can be trimmed here; a plan that
+ * anchors its cuts to words is left alone and the window is applied as a single keep.
+ */
+function applyTrim(cuts: Cut[], trim: VideConfig['trim'], durationSec: number): Cut[] {
+  const start = trim.startSec;
+  const end = trim.endSec ?? durationSec;
+  if (start <= 0 && end >= durationSec) return cuts;
+
+  const clamped: Cut[] = [];
+  for (const c of cuts) {
+    if (!('t' in c.keep.from) || !('t' in c.keep.to)) return [{ keep: { from: { t: start }, to: { t: end } }, reason: 'trim' }];
+    const from = Math.max(c.keep.from.t, start);
+    const to = Math.min(c.keep.to.t, end);
+    if (to - from > 0.05) clamped.push({ ...c, keep: { from: { t: from }, to: { t: to } } });
+  }
+  if (clamped.length === 0) return [{ keep: { from: { t: start }, to: { t: end } }, reason: 'trim' }];
+  log.info({ startSec: start, endSec: end, kept: clamped.length }, 'trimmed plan to source window');
+  return clamped;
 }

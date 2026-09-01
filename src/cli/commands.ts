@@ -155,6 +155,7 @@ function overridesFrom(opts: EditCliOptions): ConfigOverrides {
     reframe: opts.reframe,
     autoBroll: opts.autoBroll,
     quality: opts.quality,
+    trim: opts.trim,
     corrections: opts.corrections,
     overlayEngine: opts.overlayEngine,
     keepTemp: opts.keepTemp,

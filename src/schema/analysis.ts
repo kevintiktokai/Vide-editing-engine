@@ -60,6 +60,24 @@ export const MomentSchema = z.object({
 });
 export type Moment = z.infer<typeof MomentSchema>;
 
+/** Footage kind for a span of the source: lens footage vs a screen/app recording. */
+export const ShotKindSchema = z.enum(['camera', 'screen']);
+export type ShotKind = z.infer<typeof ShotKindSchema>;
+
+/**
+ * A contiguous span of one footage kind. Shots tile the whole timeline in order,
+ * so a grade (or any other treatment) can be scoped to the footage it suits.
+ */
+export const ShotSchema = z.object({
+  id: z.string(), // "sh_0"
+  start: z.number().nonnegative(),
+  end: z.number().nonnegative(),
+  kind: ShotKindSchema,
+  /** 0..1 confidence in the classification. */
+  confidence: z.number().min(0).max(1).default(0.5),
+});
+export type Shot = z.infer<typeof ShotSchema>;
+
 export const SceneSchema = z.object({
   id: z.string(), // "sc_0"
   start: z.number().nonnegative(),
@@ -83,6 +101,8 @@ export const AnalysisReportSchema = z.object({
   sentences: z.array(SentenceInfoSchema),
   moments: z.array(MomentSchema),
   scenes: z.array(SceneSchema),
+  /** Camera/screen shot segmentation (empty when detection did not run). */
+  shots: z.array(ShotSchema).default([]),
   /** Face-tracking samples (optional; empty unless OpenCV video analysis ran). */
   faces: z.array(FaceSampleSchema).default([]),
   /** Overall 0..1 assessment of the opening hook. */

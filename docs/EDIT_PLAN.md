@@ -89,10 +89,19 @@ expressed against **anchors** the analysis stage produced.
       "exposure": 0.0,               // stops
       "temperatureK": 6500,          // white balance (6500 = neutral)
       "tint": 0.0                    // + magenta / - green
-    }
+    },
+    "shots": [                       // grade scoped to one span; replaces the base there
+      { "from": { "shot": "sh_1" }, "to": { "shot": "sh_1" },
+        "preset": "natural", "intensity": 0.3,
+        "note": "screen recording — keep UI colour neutral" }
+    ]
   },
   // Presets grade in a 10-bit working space (no banding), apply three-way split-toning
   // + skin-safe vibrance, and the output is dithered to Rec.709-tagged 8-bit.
+  // `shots` exist because a look that flatters skin tints a screen recording's neutral
+  // UI. Analysis segments the source into `camera` / `screen` shots, and the director
+  // scopes the creative grade to the footage it belongs on. Each shot's filters carry an
+  // FFmpeg `enable=` gate, so scoping costs no extra pass. LUTs stay whole-clip.
 
   "progressBar": { "enabled": true, "position": "top", "color": "#FFE600", "heightPx": 8 },
 
@@ -134,6 +143,7 @@ The compiler accepts these anchor shapes and resolves each to a frame index usin
 { "moment": "m_03" }   // a detected moment (hook/strong/cta/weak)
 { "silence":"s_08" }   // a detected silence region
 { "scene":  "sc_02" }  // a detected scene boundary (optional/video)
+{ "shot":   "sh_1"  }  // a detected shot: camera footage or a screen recording
 { "t":      12.4   }   // raw seconds — allowed, range-checked against duration
 ```
 

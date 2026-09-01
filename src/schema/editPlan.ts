@@ -16,6 +16,7 @@ export const AnchorSchema = z.union([
   z.object({ moment: z.string() }),
   z.object({ silence: z.string() }),
   z.object({ scene: z.string() }),
+  z.object({ shot: z.string() }),
   z.object({ t: z.number().nonnegative() }),
 ]);
 export type Anchor = z.infer<typeof AnchorSchema>;
@@ -153,12 +154,33 @@ export const ColorCorrectionSchema = z.object({
 });
 export type ColorCorrection = z.infer<typeof ColorCorrectionSchema>;
 
+/**
+ * A grade scoped to one span of the timeline — a "shot" in colourist terms. Inside
+ * its window the shot's look REPLACES the base grade entirely (it does not stack),
+ * so a screen recording can stay neutral while the talking head gets the full look.
+ *
+ * LUTs stay a base-grade concern: a LUT is the film stock for the whole piece, and
+ * blending one per-shot needs a compositing branch the timeline gate can't express.
+ */
+export const ColorShotSchema = z.object({
+  from: AnchorSchema,
+  to: AnchorSchema,
+  preset: ColorPreset.default('natural'),
+  intensity: z.number().min(0).max(1).default(0.85),
+  correction: ColorCorrectionSchema.default({ exposure: 0, temperatureK: 6500, tint: 0 }),
+  /** Free-text note for the plan reader, e.g. "screen recording — keep UI neutral". */
+  note: z.string().optional(),
+});
+export type ColorShot = z.infer<typeof ColorShotSchema>;
+
 export const ColorGradeSchema = z.object({
   preset: ColorPreset.default('natural'),
   /** Optional path to a .cube LUT; overrides the preset's built-in creative look. */
   lut: z.string().nullable().default(null),
   intensity: z.number().min(0).max(1).default(0.85),
   correction: ColorCorrectionSchema.default({ exposure: 0, temperatureK: 6500, tint: 0 }),
+  /** Per-shot overrides. Where a shot applies, the base grade above is suppressed. */
+  shots: z.array(ColorShotSchema).default([]),
 });
 export type ColorGrade = z.infer<typeof ColorGradeSchema>;
 

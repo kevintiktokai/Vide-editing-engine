@@ -25,6 +25,7 @@ interface RawOptions {
   reframe?: EditCliOptions['reframe'];
   broll?: boolean; // --broll => autoBroll true
   quality?: EditCliOptions['quality'];
+  trim?: string; // "start-end" in seconds
   fix?: string[]; // repeated --fix "wrong=right"
   remotion?: boolean; // --remotion => overlayEngine 'remotion'
   keepTemp?: boolean; // --keep-temp => true
@@ -48,6 +49,17 @@ function parseFixes(fixes: string[] | undefined): Record<string, string> | undef
   return Object.keys(out).length ? out : undefined;
 }
 
+/** Parse `--trim <start>-<end>` (seconds; either side may be omitted). */
+function parseTrim(spec: string | undefined): EditCliOptions['trim'] {
+  if (!spec) return undefined;
+  const m = /^(\d*\.?\d*)-(\d*\.?\d*)$/.exec(spec.trim());
+  if (!m) return undefined;
+  const startSec = m[1] ? Number(m[1]) : 0;
+  const endSec = m[2] ? Number(m[2]) : null;
+  if (Number.isNaN(startSec) || (endSec !== null && Number.isNaN(endSec))) return undefined;
+  return { startSec, endSec };
+}
+
 function toCliOptions(raw: RawOptions): EditCliOptions {
   return {
     preset: raw.preset,
@@ -63,6 +75,7 @@ function toCliOptions(raw: RawOptions): EditCliOptions {
     reframe: raw.reframe,
     autoBroll: raw.broll,
     quality: raw.quality,
+    trim: parseTrim(raw.trim),
     corrections: parseFixes(raw.fix),
     overlayEngine: raw.remotion ? 'remotion' : undefined,
     keepTemp: raw.keepTemp,
@@ -91,6 +104,7 @@ function withEditOptions(cmd: Command): Command {
     .option('--reframe <mode>', 'vertical reframing: static | face | auto (face tracking via OpenCV)')
     .option('--broll', 'insert b-roll cutaways at strong moments (from assets/broll)')
     .option('--quality <level>', 'encode quality: fast (preview) | balanced | high (premium)')
+    .option('--trim <start-end>', 'limit the edit to a source range in seconds, e.g. "0-70.6" or "3-"')
     .option(
       '--fix <wrong=right>',
       'correct a transcript phrase (repeatable), e.g. --fix "leasing AI=Layersync AI"',
